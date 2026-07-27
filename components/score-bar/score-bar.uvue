@@ -1,0 +1,22 @@
+<template>
+	<view class="score-item">
+		<view class="row-between">
+			<text class="score-label">{{ label }}</text>
+			<text class="score-number">{{ value }}</text>
+		</view>
+		<view class="score-track"><view class="score-value" :style="'width:' + safeValue + '%'" /></view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	const props = defineProps<{ label: string, value: number }>()
+	const safeValue = computed(() => Math.max(0, Math.min(100, props.value)))
+</script>
+
+<style>
+	.score-item { margin-top: 14px; }
+	.score-label { color: #28483a; font-size: 14px; }
+	.score-number { color: #1f5b45; font-size: 15px; font-weight: 700; }
+	.score-track { height: 9px; margin-top: 8px; border-radius: 5px; background-color: #dfe9e2; overflow: hidden; }
+	.score-value { height: 9px; border-radius: 5px; background-color: #4e9a68; }
+</style>

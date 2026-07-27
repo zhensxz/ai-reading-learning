@@ -1,0 +1,68 @@
+<template>
+	<view class="page tasks-page">
+		<scroll-view class="filter-scroll" scroll-x :show-scrollbar="false">
+			<view class="filter-row">
+				<view v-for="item in filters" :key="item.key" class="filter-pill" :class="activeFilter == item.key ? 'filter-active' : ''" @click="activeFilter = item.key">
+					<text :class="activeFilter == item.key ? 'filter-text-active' : 'filter-text'">{{ item.label }}</text>
+				</view>
+			</view>
+		</scroll-view>
+		<scroll-view class="task-list" scroll-y refresher-enabled :refresher-triggered="refreshing" @refresherrefresh="refresh">
+			<view v-for="task in visibleTasks" :key="task.id" class="card task-item" @click="openTask(task.id)">
+				<view class="row-between">
+					<text class="card-title flex-1">{{ task.title }}</text>
+					<text class="badge" :class="task.status == 'OVERDUE' || task.status == 'UPCOMING' ? 'badge-warn' : ''">{{ statusLabel(task.status) }}</text>
+				</view>
+				<text class="muted task-meta">{{ task.book }} · {{ task.chapter }}</text>
+				<text class="muted">{{ task.teacher }} · {{ task.startAt }} 至 {{ task.deadline }}</text>
+				<view class="row progress-row">
+					<view class="progress-track flex-1 gap-right"><view class="progress-value" :style="'width:' + progress(task) + '%'" /></view>
+					<text class="muted">{{ task.answeredCount }}/{{ task.totalCount }}</text>
+				</view>
+			</view>
+			<AppStateView v-if="visibleTasks.length == 0" symbol="○" title="当前筛选下没有任务" description="可以切换上方状态查看其他阅读任务。" action="查看全部" @action="activeFilter = 'ALL'" />
+		</scroll-view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import AppStateView from '@/components/app-state-view/app-state-view.uvue'
+	import type { TaskItem } from '@/types/models.uts'
+	import { getCurrentStudent, getTasks, taskStatusLabel } from '@/api/mock-backend.uts'
+	const tasks = ref<TaskItem[]>([])
+	const refreshing = ref(false)
+	const activeFilter = ref('ALL')
+	const filters = [
+		{ key: 'ALL', label: '全部' }, { key: 'UPCOMING', label: '待开始' },
+		{ key: 'TODO', label: '待完成' }, { key: 'IN_PROGRESS', label: '进行中' },
+		{ key: 'GENERATING', label: '评价中' }, { key: 'COMPLETED', label: '已完成' },
+		{ key: 'OVERDUE', label: '已逾期' }
+	]
+	const visibleTasks = computed(() => tasks.value.filter((task) => {
+		if (activeFilter.value == 'ALL') return true
+		return task.status == activeFilter.value
+	}))
+	function load() {
+		if (getCurrentStudent() == null) { uni.reLaunch({ url: '/pages/binding/empty' }); return }
+		tasks.value = getTasks(); refreshing.value = false
+	}
+	function refresh() { refreshing.value = true; setTimeout(() => load(), 300) }
+	function statusLabel(status: string): string { return taskStatusLabel(status) }
+	function progress(task: TaskItem): number { return Math.round(task.answeredCount / task.totalCount * 100) }
+	function openTask(taskId: string) { uni.navigateTo({ url: '/pages/tasks/detail?taskId=' + taskId }) }
+	onShow(() => load())
+</script>
+
+<style>
+	.tasks-page { padding-left: 0; padding-right: 0; padding-bottom: 0; }
+	.filter-scroll { height: 54px; white-space: nowrap; }
+	.filter-row { padding: 4px 18px 10px; flex-direction: row; }
+	.filter-pill { margin-right: 10px; padding: 9px 16px; border-radius: 18px; background-color: #e5eee7; }
+	.filter-active { background-color: #1f5b45; }
+	.filter-text { color: #53655b; font-size: 14px; }
+	.filter-text-active { color: #ffffff; font-size: 14px; }
+	.task-list { flex: 1; padding: 0 18px 24px; box-sizing: border-box; }
+	.task-item { margin-top: 12px; }
+	.task-meta { margin-top: 9px; }
+	.progress-row { margin-top: 15px; }
+</style>

@@ -1,0 +1,44 @@
+<template>
+	<view class="page page-fill wechat-page">
+		<view class="wechat-mark"><text class="wechat-letter">微</text></view>
+		<text class="title">正在连接微信</text>
+		<text class="muted center-copy">我们只使用微信临时登录凭证识别账户，不会在本机保存微信身份信息。</text>
+		<view class="card status-card">
+			<view class="status-dot" :class="failed ? 'status-dot-error' : ''"></view>
+			<view class="flex-1">
+				<text class="card-title">{{ failed ? '暂时无法完成登录' : '正在确认账户' }}</text>
+				<text class="muted">{{ failed ? '请检查网络后重新尝试，或改用手机号登录。' : '请稍候，不需要重复操作。' }}</text>
+			</view>
+		</view>
+		<button v-if="failed" class="primary-button" @click="begin">重新尝试</button>
+		<button class="secondary-button" @click="goPhoneLogin">改用手机号登录</button>
+	</view>
+</template>
+
+<script setup lang="uts">
+	const failed = ref(false)
+	let timer = 0
+
+	function begin() {
+		failed.value = false
+		if (timer != 0) clearTimeout(timer)
+		timer = setTimeout(() => {
+			timer = 0
+			uni.redirectTo({ url: '/pages/auth/wechat/bind-phone?ticket=mock-wechat-ticket' })
+		}, 800)
+	}
+
+	function goPhoneLogin() { uni.reLaunch({ url: '/pages/auth/login' }) }
+	onMounted(() => begin())
+	onUnmounted(() => { if (timer != 0) clearTimeout(timer) })
+</script>
+
+<style>
+	.wechat-page { align-items: center; justify-content: center; padding-left: 24px; padding-right: 24px; }
+	.wechat-mark { width: 76px; height: 76px; margin-bottom: 22px; border-radius: 24px; background-color: #e6f4e9; align-items: center; justify-content: center; }
+	.wechat-letter { color: #1f5b45; font-size: 28px; font-weight: 700; }
+	.center-copy { max-width: 310px; margin-top: 10px; text-align: center; }
+	.status-card { width: 100%; margin-top: 30px; flex-direction: row; align-items: center; box-sizing: border-box; }
+	.status-dot { width: 12px; height: 12px; margin-right: 13px; border-radius: 6px; background-color: #4e9a68; }
+	.status-dot-error { background-color: #c24a42; }
+</style>

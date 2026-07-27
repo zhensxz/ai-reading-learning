@@ -1,0 +1,73 @@
+<template>
+	<scroll-view class="page" scroll-y>
+		<text class="title">账号与安全</text>
+		<view class="card">
+			<view class="row-between"><text class="card-title">登录手机号</text><text class="body">{{ phone }}</text></view>
+		</view>
+		<view class="card">
+			<view class="row-between"><view class="flex-1"><text class="card-title">微信账号</text><text class="muted">用于微信小程序快捷登录</text></view><text class="badge">{{ wechatBound ? '已绑定' : '未绑定' }}</text></view>
+			<button v-if="!wechatBound" class="secondary-button" @click="bindWechat">绑定微信账号</button>
+		</view>
+
+		<view class="card">
+			<text class="card-title">修改登录密码</text>
+			<input v-model="oldPassword" class="input" password maxlength="32" placeholder="当前密码" />
+			<input v-model="newPassword" class="input" password maxlength="32" placeholder="新密码，至少 6 位" />
+			<input v-model="confirmPassword" class="input" password maxlength="32" placeholder="再次输入新密码" />
+			<button class="secondary-button" :disabled="savingLogin" @click="changePassword">{{ savingLogin ? '正在保存…' : '保存登录密码' }}</button>
+		</view>
+
+		<view class="card">
+			<text class="card-title">{{ secondarySet ? '修改二级密码' : '设置二级密码' }}</text>
+			<text class="muted">二级密码用于进入家长模式和解除学生绑定。</text>
+			<input v-model="secondaryPassword" class="input" password type="number" maxlength="8" placeholder="4—8 位数字" />
+			<input v-model="secondaryConfirm" class="input" password type="number" maxlength="8" placeholder="再次输入二级密码" />
+			<button class="secondary-button" :disabled="savingSecondary" @click="saveSecondary">{{ savingSecondary ? '正在保存…' : '保存二级密码' }}</button>
+		</view>
+		<button class="danger-button" @click="exit">退出登录</button>
+	</scroll-view>
+</template>
+
+<script setup lang="uts">
+	import { bindWechatIdentity, changeLoginPassword, hasSecondaryPassword, isWechatBound, logout, maskedPhone, setSecondaryPassword } from '@/api/mock-backend.uts'
+	const phone = ref('')
+	const oldPassword = ref('')
+	const newPassword = ref('')
+	const confirmPassword = ref('')
+	const secondaryPassword = ref('')
+	const secondaryConfirm = ref('')
+	const secondarySet = ref(false)
+	const wechatBound = ref(false)
+	const savingLogin = ref(false)
+	const savingSecondary = ref(false)
+	function load() { phone.value = maskedPhone(); secondarySet.value = hasSecondaryPassword(); wechatBound.value = isWechatBound() }
+	onShow(() => load())
+	function changePassword() {
+		if (savingLogin.value) return
+		if (oldPassword.value.length < 6 || newPassword.value.length < 6) { uni.showToast({ title: '密码至少 6 位', icon: 'none' }); return }
+		if (newPassword.value != confirmPassword.value) { uni.showToast({ title: '两次新密码不一致', icon: 'none' }); return }
+		savingLogin.value = true
+		setTimeout(() => {
+			savingLogin.value = false
+			if (!changeLoginPassword(oldPassword.value, newPassword.value)) { uni.showToast({ title: '当前密码不正确', icon: 'none' }); return }
+			oldPassword.value = ''; newPassword.value = ''; confirmPassword.value = ''
+			uni.showToast({ title: '密码已更新', icon: 'success' })
+		}, 350)
+	}
+	function saveSecondary() {
+		if (savingSecondary.value) return
+		if (!/^\d{4,8}$/.test(secondaryPassword.value)) { uni.showToast({ title: '请输入 4—8 位数字', icon: 'none' }); return }
+		if (secondaryPassword.value != secondaryConfirm.value) { uni.showToast({ title: '两次二级密码不一致', icon: 'none' }); return }
+		savingSecondary.value = true
+		setTimeout(() => {
+			savingSecondary.value = false
+			if (!setSecondaryPassword(secondaryPassword.value)) { uni.showToast({ title: '二级密码未保存，请重试', icon: 'none' }); return }
+			secondaryPassword.value = ''; secondaryConfirm.value = ''; secondarySet.value = true
+			uni.showToast({ title: '二级密码已保存', icon: 'success' })
+		}, 300)
+	}
+	function bindWechat() {
+		uni.showModal({ title: '绑定微信账号？', content: '绑定后可在微信小程序中快捷登录同一账户。', confirmText: '确认绑定', success: (result) => { if (result.confirm) { bindWechatIdentity(); wechatBound.value = true; uni.showToast({ title: '微信已绑定', icon: 'success' }) } } })
+	}
+	function exit() { uni.showModal({ title: '退出登录？', success: (result) => { if (result.confirm) { logout(); uni.reLaunch({ url: '/pages/auth/login' }) } } }) }
+</script>

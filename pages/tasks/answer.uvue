@@ -1,0 +1,1241 @@
+<template>
+	<view class="answer-page">
+		<template v-if="question != null">
+			<view class="task-bar">
+				<view class="row-between task-meta-row">
+					<view class="task-copy flex-1">
+						<text class="task-name">{{ taskTitle }}</text>
+					</view>
+					<view class="question-counter">
+						<text class="counter-current">{{ questionIndex + 1 }}</text>
+						<text class="counter-total">/{{ questions.length }}</text>
+					</view>
+				</view>
+				<view class="progress-track chat-progress">
+					<view class="progress-value" :style="'width:' + questionProgress + '%'" />
+				</view>
+			</view>
+
+			<scroll-view class="chat-scroll" scroll-y :scroll-into-view="scrollTarget" :scroll-with-animation="true">
+				<view class="chat-content">
+					<view class="conversation-intro">
+						<text class="intro-kicker">AI伴读</text>
+						<text class="intro-copy">我会一次问一道题。你的回答发送后不能修改，我会在每题后给出评价。</text>
+					</view>
+
+					<view v-if="historyItems.length > 0" class="history-group">
+						<text class="history-label">已完成的对话</text>
+						<view v-for="item in historyItems" :key="item.question.id" class="history-round">
+							<view class="history-summary" @click="toggleHistory(item.question.id)">
+							<view class="history-leaf" :class="recordIsIncorrect(item.question, item.record) ? 'history-leaf-error' : ''"><text class="history-leaf-text" :class="recordIsIncorrect(item.question, item.record) ? 'history-leaf-text-error' : ''">{{ recordIsIncorrect(item.question, item.record) ? '!' : '✓' }}</text></view>
+							<view class="history-summary-copy flex-1">
+								<text class="history-title">第 {{ questionNumber(item.question.id) }} 题 · {{ item.question.typeLabel }}</text>
+								<text class="history-result" :class="recordIsIncorrect(item.question, item.record) ? 'history-result-error' : ''">{{ historyResultText(item.question, item.record) }}</text>
+								</view>
+								<text class="history-toggle">{{ expandedHistoryId == item.question.id ? '收起' : '回看' }}</text>
+							</view>
+							<view v-if="expandedHistoryId == item.question.id" class="history-detail">
+								<view class="history-ai-bubble">
+									<text class="message-role">AI伴读 · 第 {{ questionNumber(item.question.id) }} 题</text>
+									<text class="history-question">{{ item.question.prompt }}</text>
+								</view>
+								<view class="student-bubble history-student-bubble">
+									<text class="student-role">我的回答</text>
+									<text class="student-copy">{{ formatStudentAnswer(item.question, item.record.answer) }}</text>
+								</view>
+							<view class="history-feedback" :class="recordIsIncorrect(item.question, item.record) ? 'history-feedback-error' : ''">
+								<text class="message-role" :class="recordIsIncorrect(item.question, item.record) ? 'message-role-error' : ''">AI伴读 · 单题评价</text>
+								<text class="history-feedback-copy" :class="recordIsIncorrect(item.question, item.record) ? 'history-feedback-copy-error' : ''">{{ historyEvaluation(item.record) }}</text>
+								</view>
+							</view>
+						</view>
+					</view>
+
+					<view class="current-round">
+						<view class="round-rail">
+							<view class="rail-mark"><text class="rail-mark-text">AI</text></view>
+							<view class="rail-stem"></view>
+						</view>
+
+						<view class="round-content flex-1">
+							<view v-if="questionPreparing" class="ai-bubble typing-bubble">
+								<text class="message-role">AI伴读</text>
+								<view class="typing-row">
+									<view class="typing-dots">
+										<view class="typing-dot"></view>
+										<view class="typing-dot typing-dot-soft"></view>
+										<view class="typing-dot typing-dot-faint"></view>
+									</view>
+									<text class="typing-copy">正在准备第 {{ questionIndex + 1 }} 题…</text>
+								</view>
+							</view>
+
+							<view v-else class="ai-bubble question-bubble">
+								<view class="message-heading">
+									<text class="message-role">AI伴读 · 第 {{ questionIndex + 1 }} 题</text>
+									<text class="question-chip">{{ question.typeLabel }} · {{ question.points }} 分</text>
+								</view>
+								<text class="question-prompt">{{ question.prompt }}</text>
+								<view v-if="isChoiceQuestion" class="option-list">
+									<view v-for="(option, index) in question.options" :key="option">
+									<view v-if="index < visibleOptionCount" class="chat-option" :class="optionRowClass(option)" @click="toggleOption(option)">
+										<view class="option-mark" :class="optionMarkClass(option)">
+											<text class="option-letter" :class="optionLetterClass(option)">{{ letter(index) }}</text>
+										</view>
+										<text class="option-copy flex-1">{{ option }}</text>
+										<text v-if="record != null && isCorrectOption(option)" class="correct-check">✓</text>
+										<text v-else-if="record != null && isSelected(option)" class="wrong-check">×</text>
+										<text v-else-if="isSelected(option)" class="selected-check">✓</text>
+										</view>
+									</view>
+								</view>
+								<view v-else class="text-question-tip">
+									<text class="text-question-tip-copy">请在下方聊天框中输入回答</text>
+								</view>
+							</view>
+
+							<view v-if="record != null" class="student-message-row">
+								<view class="student-bubble">
+									<text class="student-role">我的回答</text>
+									<text class="student-copy">{{ readableAnswer }}</text>
+									<text class="sent-state">已发送</text>
+								</view>
+							</view>
+
+							<view v-if="record != null" class="saved-system-message">
+								<text class="saved-system-copy">✓ 答案已经保存，本题不能再次回答</text>
+							</view>
+
+							<view v-if="feedbackGenerating" class="ai-bubble typing-bubble feedback-typing">
+								<text class="message-role">AI伴读</text>
+								<view class="typing-row">
+									<view class="typing-dots">
+										<view class="typing-dot"></view>
+										<view class="typing-dot typing-dot-soft"></view>
+										<view class="typing-dot typing-dot-faint"></view>
+									</view>
+									<text class="typing-copy">正在看看你的回答…</text>
+								</view>
+							</view>
+
+						<view v-if="record != null && !feedbackGenerating" class="ai-bubble feedback-bubble" :class="isIncorrect ? 'feedback-bubble-error' : ''">
+							<view class="message-heading">
+								<text class="message-role" :class="isIncorrect ? 'message-role-error' : ''">AI伴读 · 单题评价</text>
+								<text class="score-chip" :class="scoreChipClass">{{ record.score }}/{{ record.maxScore }} 分</text>
+							</view>
+							<view v-if="isIncorrect" class="error-status">
+								<view class="error-symbol"><text class="error-symbol-copy">×</text></view>
+								<view class="error-status-copy flex-1">
+									<text class="error-title">回答错误</text>
+									<text class="error-copy">先看看正确答案和解析，再继续下一题。</text>
+								</view>
+							</view>
+							<text v-else class="feedback-lead">{{ feedbackLead }}</text>
+
+							<view v-if="isObjectiveQuestionType" class="feedback-section correct-section">
+									<text class="feedback-label">正确答案</text>
+									<text class="feedback-copy feedback-correct">{{ readableCorrectAnswer }}</text>
+								</view>
+								<view v-else class="dimension-row">
+									<view class="dimension-item">
+										<text class="dimension-value">{{ record.contentScore }}</text>
+										<text class="dimension-label">内容理解</text>
+									</view>
+									<view class="dimension-item">
+										<text class="dimension-value">{{ record.evidenceScore }}</text>
+										<text class="dimension-label">证据使用</text>
+									</view>
+									<view class="dimension-item dimension-item-last">
+										<text class="dimension-value">{{ record.expressionScore }}</text>
+										<text class="dimension-label">表达完整</text>
+									</view>
+								</view>
+
+								<view v-if="record.teacherComment.length > 0" class="source-switch">
+									<view class="source-option" :class="showTeacher ? 'source-option-active' : ''" @click="showTeacher = true">
+										<text :class="showTeacher ? 'source-option-text-active' : 'source-option-text'">教师最终评价</text>
+									</view>
+									<view class="source-option" :class="!showTeacher ? 'source-option-active' : ''" @click="showTeacher = false">
+										<text :class="!showTeacher ? 'source-option-text-active' : 'source-option-text'">AI 原始评价</text>
+									</view>
+								</view>
+
+								<view class="feedback-section">
+									<text class="feedback-label">{{ evaluationTitle }}</text>
+									<text class="feedback-copy">{{ evaluationCopy }}</text>
+								</view>
+							<view v-if="isObjectiveQuestionType" class="feedback-section">
+									<text class="feedback-label">题目解析</text>
+									<text class="feedback-copy">{{ question.explanation }}</text>
+								</view>
+								<view class="feedback-section suggestion-section">
+									<text class="feedback-label">下一次可以这样答</text>
+									<text class="feedback-copy">{{ record.suggestion }}</text>
+								</view>
+								<view class="feedback-section evidence-section">
+									<text class="feedback-label">阅读依据</text>
+									<text class="evidence-copy">“{{ question.evidence }}”</text>
+								</view>
+								<button v-if="!isLast" class="continue-button" @click="nextStep">继续下一题</button>
+								<button v-else-if="!summaryStarting" class="continue-button" @click="beginSummary">查看总体评价</button>
+							</view>
+
+							<view v-if="summaryStarting" class="ai-bubble typing-bubble summary-bubble">
+								<text class="message-role">AI伴读</text>
+								<text class="summary-copy">这次的问题已经全部完成，正在整理总体评价…</text>
+							</view>
+						</view>
+					</view>
+					<view id="chat-bottom" class="chat-bottom-anchor"></view>
+				</view>
+			</scroll-view>
+
+			<view v-if="record == null && !feedbackGenerating && !summaryStarting" class="answer-composer">
+				<view v-if="questionPreparing" class="composer-waiting">
+					<text class="composer-waiting-copy">AI伴读正在准备题目，请稍候</text>
+				</view>
+				<template v-else-if="isChoiceQuestion">
+					<view class="composer-hint-row">
+						<text class="composer-hint">{{ selectedOptions.length == 0 ? choiceHint : '已选择 ' + selectedOptions.length + ' 项' }}</text>
+						<text class="composer-lock-tip">发送后不能修改</text>
+					</view>
+					<button class="send-wide-button" :disabled="!canSend || submitting" @click="confirmSend">{{ submitting ? '正在确认发送结果…' : '发送答案' }}</button>
+				</template>
+				<template v-else>
+					<view class="composer-hint-row">
+						<text class="composer-hint">{{ draftSaved ? '草稿已保存在本机' : '正在保存草稿…' }}</text>
+						<text class="composer-lock-tip">{{ textAnswer.length }}/1000</text>
+					</view>
+					<view class="input-row">
+						<textarea v-model="textAnswer" class="chat-input flex-1" maxlength="1000" auto-height :adjust-position="true" :cursor-spacing="18" :placeholder="answerPlaceholder" @input="scheduleDraftSave" @blur="saveCurrentDraft" />
+						<button class="send-button" :disabled="!canSend || submitting" @click="confirmSend">{{ submitting ? '发送中' : '发送' }}</button>
+					</view>
+					<text class="send-warning">每道题只能回答一次，发送前请检查答案</text>
+				</template>
+				<view :style="'height:' + safeBottom + 'px'"></view>
+			</view>
+		</template>
+
+		<AppStateView v-else symbol="!" title="题目暂不可用" description="任务可能已截止、撤回，或当前学生的绑定状态发生变化。" action="返回任务" @action="goBack" />
+	</view>
+</template>
+
+<script setup lang="uts">
+	import AppStateView from '@/components/app-state-view/app-state-view.uvue'
+	import type { AnswerRecord, Question, TaskItem } from '@/types/models.uts'
+	import { createRequestId, getAnswer, getDraft, getQuestions, getTask, saveDraft, submitAnswer } from '@/api/mock-backend.uts'
+	import { getSafeBottomInset } from '@/utils/device.uts'
+
+	type ChatHistoryItem = {
+		question: Question,
+		record: AnswerRecord
+	}
+
+	const taskId = ref('')
+	const task = ref<TaskItem | null>(null)
+	const questions = ref<Question[]>([])
+	const questionIndex = ref(0)
+	const selectedOptions = ref<string[]>([])
+	const textAnswer = ref('')
+	const record = ref<AnswerRecord | null>(null)
+	const questionPreparing = ref(false)
+	const visibleOptionCount = ref(0)
+	const submitting = ref(false)
+	const feedbackGenerating = ref(false)
+	const summaryStarting = ref(false)
+	const draftSaved = ref(true)
+	const showTeacher = ref(true)
+	const expandedHistoryId = ref('')
+	const scrollTarget = ref('')
+	const safeBottom = getSafeBottomInset()
+	let requestId = ''
+	let draftTimer = 0
+	let presentationTimer = 0
+	let optionTimer = 0
+	let feedbackTimer = 0
+	let summaryTimer = 0
+	let scrollTimer = 0
+
+	const question = computed<Question | null>(() => questions.value.length == 0 ? null : questions.value[questionIndex.value])
+	const taskTitle = computed(() => task.value == null ? '阅读问答' : task.value.title)
+	const taskTeacher = computed(() => task.value == null ? '教师' : task.value.teacher)
+	const questionProgress = computed(() => questions.value.length == 0 ? 0 : Math.round((questionIndex.value + 1) / questions.value.length * 100))
+	const isLast = computed(() => questionIndex.value >= questions.value.length - 1)
+	const isChoiceQuestion = computed(() => question.value != null && (question.value.type == 'single' || question.value.type == 'multiple'))
+	const isObjectiveQuestionType = computed(() => question.value != null && isObjectiveQuestion(question.value))
+	const isIncorrect = computed(() => question.value != null && record.value != null && recordIsIncorrect(question.value, record.value))
+	const canSend = computed(() => {
+		if (question.value == null || questionPreparing.value || record.value != null || submitting.value) return false
+		if (isChoiceQuestion.value) return selectedOptions.value.length > 0
+		return textAnswer.value.trim().length > 0
+	})
+	const choiceHint = computed(() => question.value != null && question.value.type == 'multiple' ? '请选择所有符合题意的选项' : '请选择一个答案')
+	const answerPlaceholder = computed(() => question.value != null && question.value.type == 'fill' ? '输入填空答案…' : '写下你的想法，并尽量引用故事细节…')
+	const readableAnswer = computed(() => record.value == null || question.value == null ? '' : formatStudentAnswer(question.value, record.value.answer))
+	const readableCorrectAnswer = computed(() => question.value == null ? '' : formatCorrectAnswer(question.value))
+	const scoreChipClass = computed(() => isIncorrect.value ? 'score-chip-error' : (record.value != null && record.value.score < record.value.maxScore ? 'score-chip-warn' : ''))
+	const feedbackLead = computed(() => record.value != null && record.value.score >= record.value.maxScore ? '回答得很准确！' : '思路已经表达清楚，再补充一点会更完整。')
+	const evaluationTitle = computed(() => record.value != null && record.value.teacherComment.length > 0 && showTeacher.value ? '教师最终评价' : 'AI 原始评价')
+	const evaluationCopy = computed(() => {
+		if (record.value == null) return ''
+		if (record.value.teacherComment.length > 0 && showTeacher.value) return record.value.teacherComment
+		return record.value.comment
+	})
+	const historyItems = computed<ChatHistoryItem[]>(() => {
+		const items = new Array<ChatHistoryItem>()
+		for (let i = 0; i < questionIndex.value; i++) {
+			const saved = getAnswer(taskId.value, questions.value[i].id)
+			if (saved != null) items.push({ question: questions.value[i], record: saved })
+		}
+		return items
+	})
+
+	function letter(index: number): string {
+		const letters = ['A', 'B', 'C', 'D', 'E', 'F']
+		return index >= 0 && index < letters.length ? letters[index] : (index + 1).toString()
+	}
+
+	function questionNumber(questionId: string): number {
+		for (let i = 0; i < questions.value.length; i++) {
+			if (questions.value[i].id == questionId) return i + 1
+		}
+		return 1
+	}
+
+	function isSelected(option: string): boolean {
+		return selectedOptions.value.indexOf(option) >= 0
+	}
+
+	function isObjectiveQuestion(targetQuestion: Question): boolean {
+		return targetQuestion.type == 'single' || targetQuestion.type == 'multiple' || targetQuestion.type == 'fill'
+	}
+
+	function recordIsIncorrect(targetQuestion: Question, saved: AnswerRecord): boolean {
+		return isObjectiveQuestion(targetQuestion) && saved.score < saved.maxScore
+	}
+
+	function isCorrectOption(option: string): boolean {
+		if (question.value == null || !isChoiceQuestion.value) return false
+		return question.value.correctAnswer.split('|').indexOf(option) >= 0
+	}
+
+	function optionRowClass(option: string): string {
+		if (record.value == null) return isSelected(option) ? 'chat-option-selected' : ''
+		if (isCorrectOption(option)) return 'chat-option-correct'
+		if (isSelected(option)) return 'chat-option-wrong'
+		return ''
+	}
+
+	function optionMarkClass(option: string): string {
+		if (record.value == null) return isSelected(option) ? 'option-mark-selected' : ''
+		if (isCorrectOption(option)) return 'option-mark-correct'
+		if (isSelected(option)) return 'option-mark-wrong'
+		return ''
+	}
+
+	function optionLetterClass(option: string): string {
+		if (record.value == null) return isSelected(option) ? 'option-letter-selected' : ''
+		if (isCorrectOption(option) || isSelected(option)) return 'option-letter-selected'
+		return ''
+	}
+
+	function toggleOption(option: string) {
+		if (question.value == null || record.value != null || submitting.value || questionPreparing.value) return
+		if (question.value.type == 'single') {
+			selectedOptions.value = [option]
+		} else {
+			const index = selectedOptions.value.indexOf(option)
+			if (index >= 0) selectedOptions.value.splice(index, 1)
+			else selectedOptions.value.push(option)
+		}
+		draftSaved.value = false
+		saveCurrentDraft()
+	}
+
+	function formatStudentAnswer(targetQuestion: Question, answer: string): string {
+		if (targetQuestion.type != 'single' && targetQuestion.type != 'multiple') return answer
+		const answers = answer.split('|')
+		const labels = new Array<string>()
+		for (let i = 0; i < targetQuestion.options.length; i++) {
+			if (answers.indexOf(targetQuestion.options[i]) >= 0) labels.push(letter(i))
+		}
+		const prefix = targetQuestion.type == 'multiple' ? '我选择 ' + labels.join('、') : '我选择 ' + (labels.length > 0 ? labels[0] : '')
+		return prefix + '：' + answers.join('；')
+	}
+
+	function formatCorrectAnswer(targetQuestion: Question): string {
+		if (targetQuestion.type != 'single' && targetQuestion.type != 'multiple') return targetQuestion.correctAnswer
+		const answers = targetQuestion.correctAnswer.split('|')
+		const labels = new Array<string>()
+		for (let i = 0; i < targetQuestion.options.length; i++) {
+			if (answers.indexOf(targetQuestion.options[i]) >= 0) labels.push(letter(i))
+		}
+		return labels.join('、') + '：' + answers.join('；')
+	}
+
+	function historyEvaluation(saved: AnswerRecord): string {
+		return saved.teacherComment.length > 0 ? saved.teacherComment : saved.comment
+	}
+
+	function historyResultText(targetQuestion: Question, saved: AnswerRecord): string {
+		if (recordIsIncorrect(targetQuestion, saved)) return '回答错误 · ' + saved.score.toString() + '/' + saved.maxScore.toString() + ' 分'
+		return '已回答，获得 ' + saved.score.toString() + '/' + saved.maxScore.toString() + ' 分'
+	}
+
+	function toggleHistory(questionId: string) {
+		expandedHistoryId.value = expandedHistoryId.value == questionId ? '' : questionId
+	}
+
+	function clearPresentationTimers() {
+		if (presentationTimer != 0) { clearTimeout(presentationTimer); presentationTimer = 0 }
+		if (optionTimer != 0) { clearTimeout(optionTimer); optionTimer = 0 }
+	}
+
+	function startQuestionPresentation(skipMotion: boolean) {
+		clearPresentationTimers()
+		if (question.value == null) return
+		if (skipMotion) {
+			questionPreparing.value = false
+			visibleOptionCount.value = question.value.options.length
+			scrollToBottom()
+			return
+		}
+		questionPreparing.value = true
+		visibleOptionCount.value = 0
+		presentationTimer = setTimeout(() => {
+			presentationTimer = 0
+			questionPreparing.value = false
+			revealNextOption()
+			scrollToBottom()
+		}, 520)
+	}
+
+	function revealNextOption() {
+		if (question.value == null || !isChoiceQuestion.value) return
+		if (visibleOptionCount.value >= question.value.options.length) return
+		visibleOptionCount.value += 1
+		scrollToBottom()
+		if (visibleOptionCount.value < question.value.options.length) {
+			optionTimer = setTimeout(() => {
+				optionTimer = 0
+				revealNextOption()
+			}, 110)
+		}
+	}
+
+	function restoreDraft(current: Question) {
+		const draft = getDraft(taskId.value, current.id)
+		if (current.type == 'single' || current.type == 'multiple') {
+			if (draft.length == 0) return
+			const parts = draft.split('|')
+			for (let i = 0; i < current.options.length; i++) {
+				if (parts.indexOf(current.options[i]) >= 0) selectedOptions.value.push(current.options[i])
+			}
+		} else {
+			textAnswer.value = draft
+		}
+	}
+
+	function restoreSubmittedSelection(current: Question, saved: AnswerRecord) {
+		if (current.type != 'single' && current.type != 'multiple') return
+		const parts = saved.answer.split('|')
+		for (let i = 0; i < current.options.length; i++) {
+			if (parts.indexOf(current.options[i]) >= 0) selectedOptions.value.push(current.options[i])
+		}
+	}
+
+	function loadQuestion(index: number) {
+		if (index < 0 || index >= questions.value.length) return
+		clearPresentationTimers()
+		if (feedbackTimer != 0) { clearTimeout(feedbackTimer); feedbackTimer = 0 }
+		if (summaryTimer != 0) { clearTimeout(summaryTimer); summaryTimer = 0 }
+		questionIndex.value = index
+		selectedOptions.value = []
+		textAnswer.value = ''
+		record.value = null
+		feedbackGenerating.value = false
+		summaryStarting.value = false
+		draftSaved.value = true
+		showTeacher.value = true
+		expandedHistoryId.value = ''
+		requestId = createRequestId()
+		const current = questions.value[index]
+		const saved = getAnswer(taskId.value, current.id)
+		record.value = saved
+		if (saved == null) restoreDraft(current)
+		else restoreSubmittedSelection(current, saved)
+		startQuestionPresentation(saved != null)
+	}
+
+	function locateQuestion() {
+		for (let i = 0; i < questions.value.length; i++) {
+			if (getAnswer(taskId.value, questions.value[i].id) == null) {
+				loadQuestion(i)
+				return
+			}
+		}
+		if (questions.value.length > 0) loadQuestion(questions.value.length - 1)
+	}
+
+	function orderedAnswer(): string {
+		if (question.value == null) return ''
+		if (!isChoiceQuestion.value) return textAnswer.value.trim()
+		const parts = new Array<string>()
+		for (let i = 0; i < question.value.options.length; i++) {
+			if (selectedOptions.value.indexOf(question.value.options[i]) >= 0) parts.push(question.value.options[i])
+		}
+		return parts.join('|')
+	}
+
+	function saveCurrentDraft() {
+		if (question.value == null || record.value != null) return
+		if (draftTimer != 0) { clearTimeout(draftTimer); draftTimer = 0 }
+		draftSaved.value = false
+		saveDraft(taskId.value, question.value.id, isChoiceQuestion.value ? orderedAnswer() : textAnswer.value)
+		setTimeout(() => { draftSaved.value = true }, 160)
+	}
+
+	function scheduleDraftSave() {
+		if (question.value == null || record.value != null || isChoiceQuestion.value) return
+		draftSaved.value = false
+		if (draftTimer != 0) clearTimeout(draftTimer)
+		const questionId = question.value.id
+		const draftValue = textAnswer.value
+		draftTimer = setTimeout(() => {
+			draftTimer = 0
+			saveDraft(taskId.value, questionId, draftValue)
+			draftSaved.value = true
+		}, 320)
+	}
+
+	function confirmSend() {
+		if (!canSend.value || question.value == null) return
+		saveCurrentDraft()
+		uni.showModal({
+			title: '确认发送当前答案？',
+			content: '每道题只能回答一次。发送后不能修改，请确认已经检查完成。',
+			confirmText: '确认发送',
+			cancelText: '再检查一下',
+			confirmColor: '#1F5B45',
+			success: (result) => { if (result.confirm) doSubmit() }
+		})
+	}
+
+	function doSubmit() {
+		if (question.value == null || submitting.value) return
+		submitting.value = true
+		const saved = submitAnswer(taskId.value, question.value, orderedAnswer(), requestId)
+		setTimeout(() => {
+			submitting.value = false
+			if (saved == null) {
+				uni.showModal({ title: '答案未发送', content: '任务状态可能已经变化。请返回任务详情刷新后再试。', showCancel: false })
+				return
+			}
+			record.value = saved
+			feedbackGenerating.value = true
+			scrollToBottom()
+			feedbackTimer = setTimeout(() => {
+				feedbackTimer = 0
+				feedbackGenerating.value = false
+				scrollToBottom()
+			}, 760)
+		}, 320)
+	}
+
+	function beginSummary() {
+		if (summaryStarting.value) return
+		summaryStarting.value = true
+		scrollToBottom()
+		summaryTimer = setTimeout(() => {
+			summaryTimer = 0
+			uni.redirectTo({ url: '/pages/tasks/summary-pending?taskId=' + taskId.value })
+		}, 1600)
+	}
+
+	function nextStep() {
+		if (isLast.value) {
+			beginSummary()
+			return
+		}
+		loadQuestion(questionIndex.value + 1)
+	}
+
+	function scrollToBottom() {
+		if (scrollTimer != 0) clearTimeout(scrollTimer)
+		scrollTarget.value = ''
+		scrollTimer = setTimeout(() => {
+			scrollTimer = 0
+			scrollTarget.value = 'chat-bottom'
+		}, 45)
+	}
+
+	function goBack() {
+		saveCurrentDraft()
+		uni.navigateBack()
+	}
+
+	onLoad((options) => {
+		taskId.value = options['taskId'] ?? ''
+		task.value = getTask(taskId.value)
+		questions.value = getQuestions(taskId.value)
+		const requestedQuestionId = options['questionId'] ?? ''
+		if (requestedQuestionId.length > 0) {
+			for (let i = 0; i < questions.value.length; i++) {
+				if (questions.value[i].id == requestedQuestionId) {
+					loadQuestion(i)
+					return
+				}
+			}
+		}
+		locateQuestion()
+	})
+
+	onHide(() => saveCurrentDraft())
+	onUnload(() => {
+		if (draftTimer != 0) clearTimeout(draftTimer)
+		if (feedbackTimer != 0) clearTimeout(feedbackTimer)
+		if (summaryTimer != 0) clearTimeout(summaryTimer)
+		if (scrollTimer != 0) clearTimeout(scrollTimer)
+		clearPresentationTimers()
+		saveCurrentDraft()
+	})
+</script>
+
+<style>
+	.answer-page {
+		height: 100%;
+		background-color: #f6faf5;
+	}
+	.task-bar {
+		padding: 13px 18px 12px;
+		border-bottom: 1px solid #dce9df;
+		background-color: #fbfdfb;
+		box-sizing: border-box;
+	}
+	.task-meta-row { align-items: flex-end; }
+	.task-copy { min-width: 0; }
+	.task-eyebrow {
+		color: #6b7d72;
+		font-size: 11px;
+		line-height: 16px;
+	}
+	.task-name {
+		margin-top: 2px;
+		color: #173428;
+		font-size: 17px;
+		font-weight: 700;
+		line-height: 24px;
+	}
+	.question-counter {
+		margin-left: 14px;
+		padding-bottom: 2px;
+		flex-direction: row;
+		align-items: baseline;
+	}
+	.counter-current {
+		color: #1f5b45;
+		font-size: 25px;
+		font-weight: 700;
+		line-height: 28px;
+	}
+	.counter-total {
+		color: #7a8b81;
+		font-size: 13px;
+		line-height: 20px;
+	}
+	.chat-progress {
+		height: 4px;
+		margin-top: 10px;
+		background-color: #e0ebe3;
+	}
+	.chat-progress .progress-value {
+		height: 4px;
+		background-color: #9bcb70;
+	}
+	.chat-scroll {
+		flex: 1;
+		height: 0;
+		box-sizing: border-box;
+	}
+	.chat-content {
+		padding: 16px 14px 28px;
+		box-sizing: border-box;
+	}
+	.conversation-intro {
+		margin: 0 28px 18px;
+		padding: 11px 14px;
+		border-radius: 13px;
+		background-color: #e8f3e8;
+		align-items: center;
+	}
+	.intro-kicker {
+		color: #1f5b45;
+		font-size: 12px;
+		font-weight: 700;
+		line-height: 18px;
+	}
+	.intro-copy {
+		margin-top: 3px;
+		color: #536a5c;
+		font-size: 12px;
+		line-height: 19px;
+		text-align: center;
+	}
+	.history-group { margin-bottom: 18px; }
+	.history-label {
+		margin: 0 0 8px 34px;
+		color: #7a8b81;
+		font-size: 11px;
+		font-weight: 700;
+		line-height: 18px;
+	}
+	.history-round {
+		margin-bottom: 8px;
+		padding: 10px 12px;
+		border: 1px solid #dfebe2;
+		border-radius: 16px;
+		background-color: #fbfdfb;
+	}
+	.history-summary {
+		min-height: 46px;
+		flex-direction: row;
+		align-items: center;
+	}
+	.history-leaf {
+		width: 28px;
+		height: 34px;
+		margin-right: 10px;
+		border-radius: 7px 7px 10px 10px;
+		background-color: #dcefd4;
+		align-items: center;
+		justify-content: center;
+	}
+	.history-leaf-text {
+		color: #397a4d;
+		font-size: 14px;
+		font-weight: 700;
+	}
+	.history-leaf-error {
+		background-color: #fde2df;
+	}
+	.history-leaf-text-error { color: #a63d36; }
+	.history-summary-copy { min-width: 0; }
+	.history-title {
+		color: #294a3b;
+		font-size: 13px;
+		font-weight: 700;
+		line-height: 20px;
+	}
+	.history-result {
+		color: #708078;
+		font-size: 11px;
+		line-height: 17px;
+	}
+	.history-result-error {
+		color: #a63d36;
+		font-weight: 700;
+	}
+	.history-toggle {
+		margin-left: 10px;
+		color: #1f5b45;
+		font-size: 12px;
+		font-weight: 700;
+		line-height: 20px;
+	}
+	.history-detail {
+		padding-top: 10px;
+		border-top: 1px solid #e6eee8;
+	}
+	.history-ai-bubble,
+	.history-feedback {
+		width: 90%;
+		padding: 13px;
+		border-radius: 6px 16px 16px 16px;
+		background-color: #e9f6ed;
+		box-sizing: border-box;
+	}
+	.history-question,
+	.history-feedback-copy {
+		margin-top: 5px;
+		color: #28483a;
+		font-size: 13px;
+		line-height: 21px;
+	}
+	.history-student-bubble { margin: 10px 0 10px auto; }
+	.history-feedback { background-color: #f1f7ee; }
+	.history-feedback-error {
+		border: 1px solid #e8b2ad;
+		background-color: #fff0ee;
+	}
+	.history-feedback-copy-error { color: #7e342f; }
+	.current-round {
+		flex-direction: row;
+		align-items: stretch;
+	}
+	.round-rail {
+		width: 34px;
+		margin-right: 8px;
+		align-items: center;
+	}
+	.rail-mark {
+		width: 28px;
+		height: 34px;
+		border-radius: 7px 7px 11px 11px;
+		background-color: #9bcb70;
+		box-shadow: 0 4px 10px rgba(71, 119, 57, 0.16);
+		align-items: center;
+		justify-content: center;
+	}
+	.rail-mark-text {
+		color: #173428;
+		font-size: 10px;
+		font-weight: 700;
+	}
+	.rail-stem {
+		width: 3px;
+		min-height: 90px;
+		flex: 1;
+		background-color: #cfe5c8;
+	}
+	.round-content { min-width: 0; }
+	.ai-bubble {
+		width: 94%;
+		padding: 15px;
+		border: 1px solid #d5e8da;
+		border-radius: 6px 18px 18px 18px;
+		background-color: #e9f6ed;
+		box-shadow: 0 5px 16px rgba(31, 91, 69, 0.06);
+		box-sizing: border-box;
+	}
+	.message-role {
+		color: #2a684b;
+		font-size: 11px;
+		font-weight: 700;
+		line-height: 17px;
+	}
+	.message-heading {
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+	.question-chip,
+	.score-chip {
+		margin-left: 8px;
+		padding: 3px 7px;
+		border-radius: 10px;
+		background-color: #d9ecd9;
+		color: #326b4c;
+		font-size: 10px;
+		font-weight: 700;
+		line-height: 15px;
+	}
+	.question-prompt {
+		margin-top: 9px;
+		color: #173428;
+		font-size: 18px;
+		font-weight: 700;
+		line-height: 28px;
+	}
+	.typing-bubble { min-height: 92px; }
+	.typing-row {
+		margin-top: 12px;
+		flex-direction: row;
+		align-items: center;
+	}
+	.typing-dots {
+		margin-right: 10px;
+		flex-direction: row;
+		align-items: center;
+	}
+	.typing-dot {
+		width: 7px;
+		height: 7px;
+		margin-right: 4px;
+		border-radius: 4px;
+		background-color: #3e8057;
+	}
+	.typing-dot-soft { background-color: #77aa6a; }
+	.typing-dot-faint { background-color: #b1d49e; }
+	.typing-copy {
+		color: #486858;
+		font-size: 14px;
+		line-height: 22px;
+	}
+	.option-list { margin-top: 12px; }
+	.chat-option {
+		min-height: 50px;
+		margin-top: 8px;
+		padding: 10px 11px;
+		border: 1px solid #cddfd1;
+		border-radius: 13px;
+		background-color: #f8fcf8;
+		flex-direction: row;
+		align-items: center;
+		box-sizing: border-box;
+	}
+	.chat-option-selected {
+		border-color: #1f5b45;
+		background-color: #dcf0df;
+	}
+	.chat-option-correct {
+		border-color: #2f7a4d;
+		background-color: #e2f2e4;
+	}
+	.chat-option-wrong {
+		border-color: #c85850;
+		background-color: #fff0ee;
+	}
+	.option-mark {
+		width: 29px;
+		height: 29px;
+		margin-right: 10px;
+		border: 1px solid #c9d7cd;
+		border-radius: 15px;
+		background-color: #ffffff;
+		align-items: center;
+		justify-content: center;
+		box-sizing: border-box;
+	}
+	.option-mark-selected {
+		border-color: #1f5b45;
+		background-color: #1f5b45;
+	}
+	.option-mark-correct {
+		border-color: #2f7a4d;
+		background-color: #2f7a4d;
+	}
+	.option-mark-wrong {
+		border-color: #b94740;
+		background-color: #b94740;
+	}
+	.option-letter {
+		color: #53675c;
+		font-size: 12px;
+		font-weight: 700;
+	}
+	.option-letter-selected { color: #ffffff; }
+	.option-copy {
+		color: #28483a;
+		font-size: 14px;
+		line-height: 21px;
+	}
+	.selected-check {
+		margin-left: 7px;
+		color: #1f5b45;
+		font-size: 16px;
+		font-weight: 700;
+	}
+	.correct-check {
+		margin-left: 7px;
+		color: #2f7a4d;
+		font-size: 16px;
+		font-weight: 700;
+	}
+	.wrong-check {
+		margin-left: 7px;
+		color: #b13f38;
+		font-size: 19px;
+		font-weight: 700;
+	}
+	.text-question-tip {
+		margin-top: 13px;
+		padding: 9px 11px;
+		border-radius: 10px;
+		background-color: #f7fbf6;
+	}
+	.text-question-tip-copy {
+		color: #66796d;
+		font-size: 12px;
+		line-height: 18px;
+	}
+	.student-message-row {
+		margin-top: 14px;
+		align-items: flex-end;
+	}
+	.student-bubble {
+		max-width: 78%;
+		padding: 12px 14px;
+		border-radius: 17px 6px 17px 17px;
+		background-color: #1f5b45;
+		box-sizing: border-box;
+	}
+	.student-role {
+		color: #cfe8d8;
+		font-size: 10px;
+		font-weight: 700;
+		line-height: 16px;
+	}
+	.student-copy {
+		margin-top: 3px;
+		color: #ffffff;
+		font-size: 14px;
+		line-height: 22px;
+	}
+	.sent-state {
+		margin-top: 5px;
+		color: #b9d7c5;
+		font-size: 9px;
+		line-height: 14px;
+		text-align: right;
+	}
+	.saved-system-message {
+		margin: 12px 0;
+		align-items: center;
+	}
+	.saved-system-copy {
+		padding: 5px 10px;
+		border-radius: 12px;
+		background-color: #e4ece6;
+		color: #627269;
+		font-size: 10px;
+		line-height: 16px;
+	}
+	.feedback-typing,
+	.feedback-bubble,
+	.summary-bubble { margin-top: 12px; }
+	.feedback-bubble { background-color: #f0f7ed; }
+	.feedback-bubble-error {
+		border-color: #e5aaa5;
+		background-color: #fff8f7;
+	}
+	.score-chip { background-color: #dbeedb; }
+	.score-chip-warn {
+		background-color: #fff0d1;
+		color: #815b0b;
+	}
+	.score-chip-error {
+		background-color: #f9d9d6;
+		color: #9e352f;
+	}
+	.message-role-error { color: #9e352f; }
+	.error-status {
+		margin-top: 11px;
+		padding: 11px 12px;
+		border: 1px solid #e7aaa5;
+		border-radius: 13px;
+		background-color: #fde7e4;
+		flex-direction: row;
+		align-items: center;
+	}
+	.error-symbol {
+		width: 30px;
+		height: 30px;
+		margin-right: 10px;
+		border-radius: 15px;
+		background-color: #b13f38;
+		align-items: center;
+		justify-content: center;
+	}
+	.error-symbol-copy {
+		color: #ffffff;
+		font-size: 19px;
+		font-weight: 700;
+		line-height: 22px;
+	}
+	.error-status-copy { min-width: 0; }
+	.error-title {
+		color: #97342e;
+		font-size: 15px;
+		font-weight: 700;
+		line-height: 21px;
+	}
+	.error-copy {
+		margin-top: 2px;
+		color: #7e413c;
+		font-size: 11px;
+		line-height: 18px;
+	}
+	.feedback-lead {
+		margin-top: 10px;
+		color: #173428;
+		font-size: 17px;
+		font-weight: 700;
+		line-height: 25px;
+	}
+	.feedback-section {
+		margin-top: 12px;
+		padding: 11px 12px;
+		border-radius: 12px;
+		background-color: #fbfdfb;
+	}
+	.feedback-label {
+		color: #526a5c;
+		font-size: 11px;
+		font-weight: 700;
+		line-height: 17px;
+	}
+	.feedback-copy,
+	.evidence-copy {
+		margin-top: 4px;
+		color: #29483a;
+		font-size: 13px;
+		line-height: 21px;
+	}
+	.feedback-correct {
+		color: #216444;
+		font-weight: 700;
+	}
+	.correct-section { background-color: #e5f3e6; }
+	.suggestion-section { background-color: #fff4dd; }
+	.evidence-section {
+		border-left: 3px solid #9bcb70;
+		border-radius: 4px 12px 12px 4px;
+		background-color: #e7f2e3;
+	}
+	.evidence-copy { color: #3c5e4a; }
+	.dimension-row {
+		margin-top: 12px;
+		flex-direction: row;
+	}
+	.dimension-item {
+		flex: 1;
+		margin-right: 7px;
+		padding: 10px 4px;
+		border-radius: 11px;
+		background-color: #e0efdf;
+		align-items: center;
+	}
+	.dimension-item-last { margin-right: 0; }
+	.dimension-value {
+		color: #1f5b45;
+		font-size: 20px;
+		font-weight: 700;
+		line-height: 25px;
+	}
+	.dimension-label {
+		color: #5e7166;
+		font-size: 9px;
+		line-height: 15px;
+	}
+	.source-switch {
+		margin-top: 12px;
+		padding: 3px;
+		border-radius: 12px;
+		background-color: #dae6dc;
+		flex-direction: row;
+	}
+	.source-option {
+		min-height: 38px;
+		flex: 1;
+		border-radius: 9px;
+		align-items: center;
+		justify-content: center;
+	}
+	.source-option-active { background-color: #ffffff; }
+	.source-option-text {
+		color: #687a70;
+		font-size: 11px;
+	}
+	.source-option-text-active {
+		color: #1f5b45;
+		font-size: 11px;
+		font-weight: 700;
+	}
+	.continue-button {
+		height: 48px;
+		margin-top: 14px;
+		border-radius: 14px;
+		background-color: #1f5b45;
+		color: #ffffff;
+		font-size: 14px;
+		font-weight: 700;
+		line-height: 48px;
+	}
+	.continue-button::after { border: none; }
+	.summary-copy {
+		margin-top: 8px;
+		color: #29483a;
+		font-size: 14px;
+		font-weight: 700;
+		line-height: 22px;
+	}
+	.chat-bottom-anchor { height: 2px; }
+	.answer-composer {
+		padding: 9px 14px 8px;
+		border-top: 1px solid #dce7df;
+		background-color: #fbfdfb;
+		box-shadow: 0 -6px 18px rgba(27, 68, 48, 0.05);
+		box-sizing: border-box;
+	}
+	.composer-waiting {
+		min-height: 48px;
+		border-radius: 14px;
+		background-color: #edf3ee;
+		align-items: center;
+		justify-content: center;
+	}
+	.composer-waiting-copy {
+		color: #728078;
+		font-size: 13px;
+		line-height: 20px;
+	}
+	.composer-hint-row {
+		margin-bottom: 6px;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+	.composer-hint {
+		color: #4e6859;
+		font-size: 11px;
+		line-height: 17px;
+	}
+	.composer-lock-tip {
+		color: #849188;
+		font-size: 10px;
+		line-height: 16px;
+	}
+	.input-row {
+		flex-direction: row;
+		align-items: flex-end;
+	}
+	.chat-input {
+		width: auto;
+		height: 48px;
+		max-height: 108px;
+		padding: 11px 13px;
+		border: 1px solid #cfddd3;
+		border-radius: 15px;
+		background-color: #f5f9f5;
+		color: #173428;
+		font-size: 15px;
+		line-height: 23px;
+		box-sizing: border-box;
+	}
+	.send-button {
+		width: 68px;
+		height: 48px;
+		margin: 0 0 0 8px;
+		padding: 0;
+		border-radius: 15px;
+		background-color: #1f5b45;
+		color: #ffffff;
+		font-size: 14px;
+		font-weight: 700;
+		line-height: 48px;
+	}
+	.send-wide-button {
+		height: 48px;
+		margin: 0;
+		border-radius: 14px;
+		background-color: #1f5b45;
+		color: #ffffff;
+		font-size: 15px;
+		font-weight: 700;
+		line-height: 48px;
+	}
+	.send-button::after,
+	.send-wide-button::after { border: none; }
+	.send-button[disabled],
+	.send-wide-button[disabled] {
+		background-color: #c9d5cc;
+		color: #f4f7f5;
+	}
+	.send-warning {
+		margin-top: 5px;
+		color: #8b6b2d;
+		font-size: 9px;
+		line-height: 14px;
+		text-align: center;
+	}
+</style>

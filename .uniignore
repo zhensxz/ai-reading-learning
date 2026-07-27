@@ -1,0 +1,8 @@
+# Source font files are archived under doc/assets/fonts and are not referenced
+# by the current cross-platform UI. Keep future source fonts out of runtime
+# packages unless a page explicitly loads them.
+/static/*.otf
+/static/*.ttf
+/static/*.woff
+/static/*.woff2
+/static/*.txt

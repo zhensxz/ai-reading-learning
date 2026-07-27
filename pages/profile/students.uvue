@@ -1,0 +1,64 @@
+<template>
+	<scroll-view class="page" scroll-y>
+		<text class="title">学生绑定管理</text>
+		<text class="muted">解除绑定不会删除学生任务和历史数据，也不会影响其他已绑定账户。</text>
+		<view v-for="student in students" :key="student.id" class="card student-item">
+			<view class="row">
+				<view class="student-avatar"><text class="student-letter">{{ student.name.substring(0, 1) }}</text></view>
+				<view class="flex-1"><text class="card-title">{{ student.name }}</text><text class="muted">{{ student.school }}</text><text class="muted">{{ student.grade }} · {{ student.className }}</text></view>
+				<text v-if="student.id == currentId" class="badge">当前</text>
+			</view>
+			<view class="row student-actions">
+				<button v-if="student.id != currentId" class="mini-button" @click="choose(student.id)">切换</button>
+				<button class="mini-button danger-mini" @click="prepareUnbind(student.id, student.name)">解除绑定</button>
+			</view>
+		</view>
+		<button class="secondary-button" @click="uni.navigateTo({ url: '/pages/binding/add' })">绑定其他学生</button>
+
+		<view v-if="pendingUnbindId.length > 0" class="card verify-card">
+			<text class="card-title">确认解除 {{ pendingName }}？</text>
+			<text class="muted">请输入已设置的二级密码完成身份验证。</text>
+			<input v-model="secondaryPassword" class="input" password type="number" maxlength="8" placeholder="二级密码" />
+			<button class="danger-button" @click="confirmUnbind">验证并解除绑定</button>
+			<button class="secondary-button" @click="cancelUnbind">取消</button>
+		</view>
+	</scroll-view>
+</template>
+
+<script setup lang="uts">
+	import type { Student } from '@/types/models.uts'
+	import { getCurrentStudentId, getStudents, hasSecondaryPassword, selectStudent, unbindStudent, verifySecondaryPassword } from '@/api/mock-backend.uts'
+	const students = ref<Student[]>([])
+	const currentId = ref('')
+	const pendingUnbindId = ref('')
+	const pendingName = ref('')
+	const secondaryPassword = ref('')
+	function load() { students.value = getStudents(); currentId.value = getCurrentStudentId() }
+	function choose(studentId: string) { if (selectStudent(studentId)) { load(); uni.showToast({ title: '已切换学生', icon: 'success' }) } }
+	function prepareUnbind(studentId: string, name: string) {
+		if (!hasSecondaryPassword()) {
+			uni.showModal({ title: '请先设置二级密码', content: '二级密码用于验证家长身份并保护学生绑定。', confirmText: '去设置', success: (result) => { if (result.confirm) uni.navigateTo({ url: '/pages/profile/security' }) } })
+			return
+		}
+		pendingUnbindId.value = studentId; pendingName.value = name; secondaryPassword.value = ''
+	}
+	function cancelUnbind() { pendingUnbindId.value = ''; pendingName.value = ''; secondaryPassword.value = '' }
+	function confirmUnbind() {
+		if (!verifySecondaryPassword(secondaryPassword.value)) { uni.showToast({ title: '二级密码不正确', icon: 'none' }); return }
+		if (!unbindStudent(pendingUnbindId.value)) { uni.showToast({ title: '解除绑定失败', icon: 'none' }); return }
+		cancelUnbind(); load()
+		if (students.value.length == 0) uni.reLaunch({ url: '/pages/binding/empty' })
+		else uni.showToast({ title: '已解除绑定', icon: 'success' })
+	}
+	onShow(() => load())
+</script>
+
+<style>
+	.student-item { padding-bottom: 13px; }
+	.student-avatar { width: 48px; height: 48px; margin-right: 12px; border-radius: 24px; background-color: #e9f6ed; align-items: center; justify-content: center; }
+	.student-letter { color: #2f7d4a; font-size: 18px; font-weight: 700; }
+	.student-actions { margin-top: 14px; justify-content: flex-end; }
+	.mini-button { height: 36px; margin: 0 0 0 10px; padding: 0 16px; border-radius: 10px; background-color: #e9f6ed; color: #2f7d4a; font-size: 13px; line-height: 36px; }
+	.danger-mini { background-color: #fff0f0; color: #c23b3b; }
+	.verify-card { background-color: #fff7e8; }
+</style>

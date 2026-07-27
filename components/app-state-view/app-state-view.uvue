@@ -1,0 +1,22 @@
+<template>
+	<view class="state-view">
+		<text class="state-symbol">{{ symbol }}</text>
+		<text class="state-title">{{ title }}</text>
+		<text class="state-description">{{ description }}</text>
+		<button v-if="action.length > 0" class="state-button" @click="$emit('action')">{{ action }}</button>
+	</view>
+</template>
+
+<script setup lang="uts">
+	defineProps<{ symbol: string, title: string, description: string, action: string }>()
+	defineEmits(['action'])
+</script>
+
+<style>
+	.state-view { padding: 48px 20px; align-items: center; }
+	.state-symbol { font-size: 38px; }
+	.state-title { margin-top: 12px; color: #173426; font-size: 18px; font-weight: 700; }
+	.state-description { margin-top: 8px; color: #607267; font-size: 14px; line-height: 21px; text-align: center; }
+	.state-button { margin-top: 20px; padding: 0 24px; border-radius: 12px; background-color: #e9f6ed; color: #2f7d4a; font-size: 14px; }
+</style>
+

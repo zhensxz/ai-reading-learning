@@ -1,0 +1,67 @@
+<template>
+	<scroll-view class="page" scroll-y>
+		<view v-if="student != null" class="hero profile-hero">
+			<view class="profile-avatar"><text class="profile-letter">{{ student.name.substring(0, 1) }}</text></view>
+			<view class="flex-1">
+				<text class="profile-name">{{ student.name }}</text>
+				<text class="white-muted">{{ student.school }} · {{ student.grade }} {{ student.className }}</text>
+			</view>
+			<text class="hero-link" @click="uni.navigateTo({ url: '/pages/student/select' })">切换</text>
+		</view>
+
+		<text class="section-label">学生与模式</text>
+		<view class="card menu-card">
+			<view class="menu-row" @click="uni.navigateTo({ url: '/pages/profile/students' })"><text class="menu-icon">学</text><view class="flex-1"><text class="menu-title">学生绑定管理</text><text class="muted">切换、继续绑定或解除绑定</text></view><text class="chevron">›</text></view>
+			<view class="divider"></view>
+			<view class="menu-row" @click="uni.navigateTo({ url: '/pages/profile/mode' })"><text class="menu-icon">模</text><view class="flex-1"><text class="menu-title">当前模式</text><text class="muted">{{ mode == 'parent' ? '家长模式' : '学生模式' }}</text></view><text class="chevron">›</text></view>
+		</view>
+
+		<text class="section-label">账号</text>
+		<view class="card menu-card">
+			<view class="menu-row" @click="uni.navigateTo({ url: '/pages/profile/security' })"><text class="menu-icon">安</text><view class="flex-1"><text class="menu-title">账号与安全</text><text class="muted">{{ phone }}</text></view><text class="chevron">›</text></view>
+		</view>
+
+		<text class="section-label">其他</text>
+		<view class="card menu-card">
+			<view class="menu-row" @click="openPage('/pages/legal/user-agreement')"><text class="menu-title flex-1">用户协议</text><text class="chevron">›</text></view>
+			<view class="divider"></view>
+			<view class="menu-row" @click="openPage('/pages/legal/privacy-policy')"><text class="menu-title flex-1">隐私政策</text><text class="chevron">›</text></view>
+			<view class="divider"></view>
+			<view class="menu-row" @click="openPage('/pages/help/ai-evaluation')"><text class="menu-title flex-1">AI 评价说明</text><text class="chevron">›</text></view>
+			<view class="divider"></view>
+			<view class="menu-row" @click="openPage('/pages/help/feedback')"><text class="menu-title flex-1">帮助与反馈</text><text class="chevron">›</text></view>
+			<view class="divider"></view>
+			<view class="menu-row" @click="openPage('/pages/about/index')"><text class="menu-title flex-1">关于 AI伴读</text><text class="muted">1.0.0</text><text class="chevron">›</text></view>
+		</view>
+
+		<button class="danger-button" @click="confirmLogout">退出登录</button>
+	</scroll-view>
+</template>
+
+<script setup lang="uts">
+	import type { Student } from '@/types/models.uts'
+	import { getCurrentStudent, getDisplayMode, logout, maskedPhone } from '@/api/mock-backend.uts'
+	const student = ref<Student | null>(null)
+	const mode = ref('student')
+	const phone = ref('')
+	function load() { student.value = getCurrentStudent(); mode.value = getDisplayMode(); phone.value = maskedPhone() }
+	function openPage(url: string) { uni.navigateTo({ url: url }) }
+	function confirmLogout() {
+		uni.showModal({ title: '退出登录？', content: '本机未提交的文字草稿仍会保留，再次登录后可继续编辑。', success: (result) => { if (result.confirm) { logout(); uni.reLaunch({ url: '/pages/auth/login' }) } } })
+	}
+	onShow(() => load())
+</script>
+
+<style>
+	.profile-hero { flex-direction: row; align-items: center; }
+	.profile-avatar { width: 56px; height: 56px; margin-right: 13px; border-radius: 28px; background-color: #ffffff; align-items: center; justify-content: center; }
+	.profile-letter { color: #2f7d4a; font-size: 21px; font-weight: 700; }
+	.profile-name { margin-bottom: 4px; color: #ffffff; font-size: 21px; font-weight: 700; }
+	.hero-link { color: #ffffff; font-size: 14px; }
+	.section-label { margin-top: 23px; margin-left: 3px; color: #788299; font-size: 13px; }
+	.menu-card { margin-top: 8px; }
+	.menu-row { min-height: 48px; flex-direction: row; align-items: center; }
+	.menu-icon { width: 34px; height: 34px; margin-right: 11px; border-radius: 10px; background-color: #e9f6ed; color: #2f7d4a; font-size: 13px; font-weight: 700; line-height: 34px; text-align: center; }
+	.menu-title { font-size: 15px; font-weight: 700; }
+	.chevron { color: #a0a9bb; font-size: 25px; }
+</style>

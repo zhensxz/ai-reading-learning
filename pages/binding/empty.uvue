@@ -1,0 +1,31 @@
+<template>
+	<view class="page empty-page">
+		<image class="empty-image" src="/static/yindao.png" mode="aspectFit"></image>
+		<text class="title">还没有绑定学生</text>
+		<text class="body muted center">学生档案由学校或教师提前建立。使用教师提供的二维码或一次性绑定码即可完成绑定。</text>
+		<button class="primary-button wide" @click="uni.navigateTo({ url: '/pages/binding/add?scan=1' })">扫描绑定码</button>
+		<button class="secondary-button wide" @click="uni.navigateTo({ url: '/pages/binding/add' })">手动输入绑定码</button>
+		<text class="link help" @click="showHelp">绑定遇到问题</text>
+		<text class="muted logout" @click="exit">退出登录</text>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { logout } from '@/api/mock-backend.uts'
+	function showHelp() {
+		uni.navigateTo({ url: '/pages/help/feedback' })
+	}
+	function exit() {
+		logout()
+		uni.reLaunch({ url: '/pages/auth/login' })
+	}
+</script>
+
+<style>
+	.empty-page { align-items: center; justify-content: center; }
+	.empty-image { width: 150px; height: 150px; margin-bottom: 24px; }
+	.center { margin-top: 12px; text-align: center; }
+	.wide { width: 100%; }
+	.help { margin-top: 26px; }
+	.logout { margin-top: 24px; }
+</style>

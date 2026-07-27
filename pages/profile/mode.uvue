@@ -1,0 +1,59 @@
+<template>
+	<scroll-view class="page" scroll-y>
+		<text class="title">模式切换</text>
+		<text class="muted">模式只改变页面展示和入口，不改变账户或学生绑定关系。</text>
+		<view class="card mode-card" :class="mode == 'student' ? 'mode-selected' : ''" @click="switchStudent">
+			<view class="mode-icon student-icon"><text class="mode-letter">学</text></view>
+			<view class="flex-1"><text class="card-title">学生模式</text><text class="muted">突出阅读任务、答题和鼓励性反馈</text></view>
+			<text v-if="mode == 'student'" class="selected-badge">当前</text>
+		</view>
+		<view class="card mode-card" :class="mode == 'parent' ? 'mode-selected' : ''" @click="prepareParent">
+			<view class="mode-icon parent-icon"><text class="mode-letter">家</text></view>
+			<view class="flex-1"><text class="card-title">家长模式</text><text class="muted">查看完成进度、评分维度和成长趋势</text></view>
+			<text v-if="mode == 'parent'" class="selected-badge">当前</text>
+		</view>
+
+		<view v-if="showVerify" class="card verify-card">
+			<text class="card-title">验证二级密码</text>
+			<text class="muted">输入账号与安全中设置的 4—8 位二级密码。</text>
+			<input v-model="secondaryPassword" class="input" password type="number" maxlength="8" placeholder="请输入二级密码" />
+			<button class="primary-button" @click="confirmParent">验证并切换</button>
+		</view>
+	</scroll-view>
+</template>
+
+<script setup lang="uts">
+	import { getDisplayMode, hasSecondaryPassword, setDisplayMode, verifySecondaryPassword } from '@/api/mock-backend.uts'
+	const mode = ref('student')
+	const showVerify = ref(false)
+	const secondaryPassword = ref('')
+	onShow(() => { mode.value = getDisplayMode() })
+	function switchStudent() {
+		setDisplayMode('student'); mode.value = 'student'; showVerify.value = false
+		uni.showToast({ title: '已切换到学生模式', icon: 'success' })
+	}
+	function prepareParent() {
+		if (mode.value == 'parent') return
+		if (!hasSecondaryPassword()) {
+			uni.showModal({ title: '请先设置二级密码', content: '家长模式需要二级密码验证。', confirmText: '去设置', success: (result) => { if (result.confirm) uni.navigateTo({ url: '/pages/profile/security' }) } })
+			return
+		}
+		showVerify.value = true
+	}
+	function confirmParent() {
+		if (!verifySecondaryPassword(secondaryPassword.value)) { uni.showToast({ title: '二级密码不正确', icon: 'none' }); return }
+		setDisplayMode('parent'); mode.value = 'parent'; showVerify.value = false; secondaryPassword.value = ''
+		uni.showToast({ title: '已切换到家长模式', icon: 'success' })
+	}
+</script>
+
+<style>
+	.mode-card { flex-direction: row; align-items: center; border: 2px solid transparent; }
+	.mode-selected { border-color: #2f7d4a; }
+	.mode-icon { width: 52px; height: 52px; margin-right: 13px; border-radius: 16px; align-items: center; justify-content: center; }
+	.student-icon { background-color: #e9f6ed; }
+	.parent-icon { background-color: #fff1da; }
+	.mode-letter { color: #2f7d4a; font-size: 18px; font-weight: 700; }
+	.selected-badge { padding: 5px 9px; border-radius: 14px; background-color: #2f7d4a; color: #ffffff; font-size: 12px; }
+	.verify-card { margin-top: 22px; background-color: #e9f6ed; }
+</style>

@@ -1,0 +1,9 @@
+export function getSafeBottomInset(): number {
+	const info = uni.getWindowInfo()
+	return info.safeAreaInsets.bottom
+}
+
+export function getStatusBarInset(): number {
+	const info = uni.getWindowInfo()
+	return info.statusBarHeight
+}

@@ -1,0 +1,41 @@
+<template>
+	<scroll-view class="page" scroll-y>
+		<text class="title">选择当前学生</text>
+		<text class="muted">首页、任务和成长数据将随当前学生切换。</text>
+		<view v-for="student in students" :key="student.id" class="card student-row" @click="choose(student.id)">
+			<view class="mini-avatar"><text class="avatar-letter">{{ student.name.substring(0, 1) }}</text></view>
+			<view class="flex-1">
+				<text class="card-title">{{ student.name }}</text>
+				<text class="muted">{{ student.school }}</text>
+				<text class="muted">{{ student.grade }} · {{ student.className }}</text>
+			</view>
+			<view>
+				<text class="badge">{{ student.pendingCount }} 项待完成</text>
+				<text v-if="student.id == currentId" class="selected-text">当前学生</text>
+			</view>
+		</view>
+		<button class="secondary-button" @click="uni.navigateTo({ url: '/pages/binding/add' })">绑定其他学生</button>
+	</scroll-view>
+</template>
+
+<script setup lang="uts">
+	import type { Student } from '@/types/models.uts'
+	import { getCurrentStudentId, getStudents, selectStudent } from '@/api/mock-backend.uts'
+	const students = ref<Student[]>([])
+	const currentId = ref('')
+	onShow(() => { students.value = getStudents(); currentId.value = getCurrentStudentId() })
+	function choose(studentId: string) {
+		if (!selectStudent(studentId)) {
+			uni.showToast({ title: '学生绑定已失效', icon: 'none' })
+			return
+		}
+		uni.switchTab({ url: '/pages/home/index' })
+	}
+</script>
+
+<style>
+	.student-row { flex-direction: row; align-items: center; }
+	.mini-avatar { width: 48px; height: 48px; margin-right: 12px; border-radius: 24px; background-color: #e9f6ed; align-items: center; justify-content: center; }
+	.avatar-letter { color: #2f7d4a; font-size: 18px; font-weight: 700; }
+	.selected-text { margin-top: 8px; color: #2d8a58; font-size: 12px; text-align: right; }
+</style>

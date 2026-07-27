@@ -1,0 +1,30 @@
+export function goLogin() {
+	uni.reLaunch({ url: '/pages/auth/login' })
+}
+
+export function goHome() {
+	uni.switchTab({ url: '/pages/home/index' })
+}
+
+export function goStudentEntry(studentCount: number) {
+	if (studentCount == 0) {
+		uni.reLaunch({ url: '/pages/binding/empty' })
+	} else if (studentCount == 1) {
+		goHome()
+	} else {
+		uni.reLaunch({ url: '/pages/student/select' })
+	}
+}
+
+export function openTask(taskId: string) {
+	uni.navigateTo({ url: '/pages/tasks/detail?taskId=' + taskId })
+}
+
+export function openAnswer(taskId: string) {
+	uni.navigateTo({ url: '/pages/tasks/answer?taskId=' + taskId })
+}
+
+export function openReport(taskId: string) {
+	uni.navigateTo({ url: '/pages/tasks/report?taskId=' + taskId })
+}
+

@@ -1,23 +1,51 @@
-# ai-reading-learning
+# AI 伴读学习端
 
-AI reading learning app built with uni-app x.
+基于 uni-app x、Vue 3、UTS 和 UVue 开发的移动端学习应用。首发目标为 iOS App，业务结构兼顾后续 Android App 与微信小程序适配。
 
-## Project Structure
+## 当前实现
 
-- `App.uvue`: App entry component and global lifecycle hooks.
-- `main.uts`: Vue app bootstrap.
-- `pages.json`: Page routes and global navigation style.
-- `pages/index/index.uvue`: Home page.
-- `static/`: Static assets.
+- 手机号登录、三步注册、忘记密码。
+- 学生绑定码验证、脱敏确认、多学生选择与解除绑定。
+- 首页、任务筛选、任务详情、AI聊天式逐题问答与本地草稿。
+- 幂等 `requestId`、提交锁定、即时评价、整体评价与任务报告。
+- 成长概览、历史报告、学生/家长模式和账号安全页面。
+- 加载、空数据、任务不可用、评价未生成等关键状态。
 
-## Development
+## 本地演示
 
-Open this project with HBuilderX or the uni-app x toolchain, then run it for the target platform from the IDE.
+当前仓库没有后端地址或 API 契约，因此 `api/mock-backend.uts` 提供可替换的本地演示实现。页面只通过该边界读取和提交数据，后续接入真实后端时应保持现有模型与页面状态机，替换 API 实现。
 
-## Git
+- 演示账号：`13800138000`
+- 演示密码：`123456`
+- 短信验证码：任意 6 位，界面提示使用 `123456`
+- 学生绑定码：`READ2026`、`BOOK2026`
+- 二级密码：演示环境接受任意 4—8 位数字
 
-```bash
-git status
-git add .
-git commit -m "Initial commit"
-```
+本地演示不会保存登录密码、短信验证码或二级密码明文。它不能替代后端鉴权、学生数据授权和答案幂等校验。
+
+## 运行
+
+1. 使用 HBuilderX 打开仓库根目录。
+2. 确认项目类型被识别为 uni-app x。
+3. 选择“运行到 iOS App 基座”或需要验证的其他目标平台。
+4. 首次运行建议使用演示账号覆盖完整任务闭环。
+
+本机已知 HBuilderX 路径：`C:\Downs\HBuilder\HBuilder X`。
+
+## 关键目录
+
+- `api/`：当前本地演示后端及未来真实 API 接入边界。
+- `types/`：学生、任务、题目、答案和报告模型。
+- `components/`：通用状态和评分展示组件。
+- `pages/`：启动、认证、绑定、首页、任务、成长和账号页面。
+- `utils/`：导航等公共能力。
+- `doc/指导文档/`：产品规划与实施清单。
+
+## 接入真实后端前必须确认
+
+- token 刷新、会话失效和多端登录策略。
+- 学生绑定授权及所有学生数据接口的服务端校验。
+- 任务、题型、单题评价和整体评价状态枚举。
+- 答案提交幂等接口，以及按 `requestId` 查询提交结果的接口。
+- 轮询间隔、最长等待时间、AI 失败和教师最终评价字段。
+- 短信、密码、二级密码及敏感操作的正式安全策略。

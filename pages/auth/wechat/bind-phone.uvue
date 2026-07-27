@@ -1,0 +1,91 @@
+<template>
+	<scroll-view class="page page-scroll" scroll-y>
+		<text class="title">绑定手机号</text>
+		<text class="muted intro">手机号用于找回账户，并把微信身份安全地关联到同一个AI伴读账户。</text>
+
+		<view class="switch-card row-between">
+			<view><text class="card-title">{{ existingAccount ? '已有AI伴读账户' : '首次使用AI伴读' }}</text><text class="muted">{{ existingAccount ? '使用原账户密码完成关联' : '验证手机号并创建统一账户' }}</text></view>
+			<text class="link" @click="existingAccount = !existingAccount">切换</text>
+		</view>
+
+		<view class="card form-card">
+			<text class="label">手机号</text>
+			<input v-model="phone" class="input" type="number" maxlength="11" placeholder="请输入11位手机号" />
+			<template v-if="!existingAccount">
+				<text class="label">短信验证码</text>
+				<view class="row">
+					<input v-model="code" class="input flex-1 gap-right" type="number" maxlength="6" placeholder="6位验证码" />
+					<button class="code-button" :disabled="countdown > 0" @click="sendCode">{{ countdown > 0 ? countdown + 's' : '获取验证码' }}</button>
+				</view>
+			</template>
+			<text class="label">{{ existingAccount ? '原账户密码' : '设置登录密码' }}</text>
+			<input v-model="password" class="input" password maxlength="32" placeholder="至少6位" />
+			<input v-if="!existingAccount" v-model="confirmPassword" class="input" password maxlength="32" placeholder="再次输入登录密码" />
+			<view class="agreement row">
+				<view class="check" :class="agreed ? 'check-active' : ''" @click="agreed = !agreed"><text v-if="agreed" class="check-text">✓</text></view>
+				<text class="agreement-copy" @click="agreed = !agreed">我已阅读并同意</text>
+				<text class="agreement-link" @click="openAgreement">《用户协议》</text>
+				<text class="agreement-copy">和</text>
+				<text class="agreement-link" @click="openPrivacy">《隐私政策》</text>
+			</view>
+			<button class="primary-button" :disabled="submitting" @click="submit">{{ submitting ? '正在关联…' : '确认并继续' }}</button>
+		</view>
+		<view class="safe-bottom-space"></view>
+	</scroll-view>
+</template>
+
+<script setup lang="uts">
+	import { bindWechatIdentity, getStudents, login, register } from '@/api/mock-backend.uts'
+	import { goStudentEntry } from '@/utils/navigation.uts'
+
+	const existingAccount = ref(true)
+	const phone = ref('')
+	const code = ref('')
+	const password = ref('')
+	const confirmPassword = ref('')
+	const agreed = ref(false)
+	const submitting = ref(false)
+	const countdown = ref(0)
+	let timer = 0
+
+	function sendCode() {
+		if (!/^1\d{10}$/.test(phone.value)) { uni.showToast({ title: '请输入正确的手机号', icon: 'none' }); return }
+		countdown.value = 60
+		if (timer != 0) clearInterval(timer)
+		timer = setInterval(() => { countdown.value--; if (countdown.value <= 0) { clearInterval(timer); timer = 0 } }, 1000)
+		uni.showToast({ title: '验证码已发送', icon: 'none' })
+	}
+
+	function submit() {
+		if (!/^1\d{10}$/.test(phone.value)) { uni.showToast({ title: '请输入正确的手机号', icon: 'none' }); return }
+		if (!existingAccount.value && code.value.length != 6) { uni.showToast({ title: '请输入6位验证码', icon: 'none' }); return }
+		if (password.value.length < 6) { uni.showToast({ title: '密码至少6位', icon: 'none' }); return }
+		if (!existingAccount.value && password.value != confirmPassword.value) { uni.showToast({ title: '两次密码不一致', icon: 'none' }); return }
+		if (!agreed.value) { uni.showToast({ title: '请先同意协议与隐私政策', icon: 'none' }); return }
+		submitting.value = true
+		setTimeout(() => {
+			const success = existingAccount.value ? login(phone.value, password.value) : register(phone.value, code.value, password.value)
+			submitting.value = false
+			if (!success) { uni.showToast({ title: '账户验证未通过，请检查输入', icon: 'none' }); return }
+			bindWechatIdentity()
+			goStudentEntry(getStudents().length)
+		}, 450)
+	}
+
+	function openAgreement() { uni.navigateTo({ url: '/pages/legal/user-agreement' }) }
+	function openPrivacy() { uni.navigateTo({ url: '/pages/legal/privacy-policy' }) }
+	onUnmounted(() => { if (timer != 0) clearInterval(timer) })
+</script>
+
+<style>
+	.intro { margin-top: 6px; }
+	.switch-card { margin-top: 20px; padding: 16px; border-radius: 18px; background-color: #edf6ef; }
+	.form-card { margin-top: 16px; }
+	.code-button { width: 116px; height: 52px; margin-top: 10px; border-radius: 14px; background-color: #edf6ef; color: #1f5b45; font-size: 13px; line-height: 52px; }
+	.agreement { margin-top: 18px; align-items: flex-start; flex-wrap: wrap; }
+	.check { width: 20px; height: 20px; margin-right: 8px; border: 1px solid #91a69a; border-radius: 7px; background-color: #ffffff; align-items: center; justify-content: center; }
+	.check-active { border-color: #1f5b45; background-color: #1f5b45; }
+	.check-text { color: #ffffff; font-size: 12px; }
+	.agreement-copy { color: #64756b; font-size: 12px; line-height: 20px; }
+	.agreement-link { color: #1f5b45; font-size: 12px; line-height: 20px; }
+</style>

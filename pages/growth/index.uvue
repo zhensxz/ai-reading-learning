@@ -1,0 +1,81 @@
+<template>
+	<scroll-view class="page" scroll-y refresher-enabled :refresher-triggered="refreshing" @refresherrefresh="refresh">
+		<view v-if="student != null">
+			<view class="hero">
+				<text class="white-muted">{{ mode == 'parent' ? student.name + '的阶段观察' : student.name + '的成长记录' }}</text>
+				<view class="row growth-summary">
+					<view class="growth-main"><text class="growth-number">{{ summary.completedCount }}</text><text class="white-muted">已完成任务</text></view>
+					<view class="growth-main"><text class="growth-number">{{ summary.averageScore }}</text><text class="white-muted">近期平均表现</text></view>
+				</view>
+			</view>
+
+			<view class="card">
+				<text class="card-title">能力维度概览</text>
+				<ScoreBar label="内容理解" :value="summary.contentScore" />
+				<ScoreBar label="证据使用" :value="summary.evidenceScore" />
+				<ScoreBar label="表达完整性" :value="summary.expressionScore" />
+			</view>
+
+			<view class="card">
+				<text class="card-title">近期趋势</text>
+				<view v-if="summary.completedCount >= 2" class="trend">
+					<view class="trend-column"><view class="trend-bar old-bar"></view><text class="muted">上次</text></view>
+					<view class="trend-column"><view class="trend-bar new-bar"></view><text class="muted">本次</text></view>
+					<text class="body trend-copy">{{ mode == 'parent' ? '当前趋势基于 ' + summary.completedCount + ' 次已完成任务，不代表长期能力结论。' : '保持稳定。继续完成阅读任务后，趋势会更加可靠。' }}</text>
+				</view>
+				<text v-else class="muted trend-empty">完成更多阅读任务后，这里会形成学习趋势。</text>
+			</view>
+
+			<text class="section-title">历史任务报告</text>
+			<view v-for="report in reports" :key="report.taskId" class="card history-card" @click="openReport(report.taskId)">
+				<view class="row-between"><text class="card-title flex-1">{{ report.taskTitle }}</text><text class="history-score">{{ report.score }}/{{ report.totalScore }}</text></view>
+				<text class="muted">{{ report.completedAt }} · {{ report.source }}</text>
+				<text class="body history-summary">{{ report.summary }}</text>
+			</view>
+		</view>
+		<AppStateView v-else symbol="!" title="暂无学生数据" description="请先绑定并选择一名学生。" action="去绑定" @action="goBinding" />
+	</scroll-view>
+</template>
+
+<script setup lang="uts">
+	import ScoreBar from '@/components/score-bar/score-bar.uvue'
+	import AppStateView from '@/components/app-state-view/app-state-view.uvue'
+	import type { GrowthSummary, Report, Student } from '@/types/models.uts'
+	import { getCurrentStudent, getDisplayMode, getGrowthSummary, getReport } from '@/api/mock-backend.uts'
+	const student = ref<Student | null>(null)
+	const summary = ref<GrowthSummary>({ completedCount: 0, averageScore: 0, contentScore: 0, evidenceScore: 0, expressionScore: 0 })
+	const reports = ref<Report[]>([])
+	const refreshing = ref(false)
+	const mode = ref('student')
+	function load() {
+		student.value = getCurrentStudent()
+		mode.value = getDisplayMode()
+		summary.value = getGrowthSummary()
+		const next = new Array<Report>()
+		const current = getReport('task-001')
+		const history = getReport('task-002')
+		if (current != null) next.push(current)
+		if (history != null) next.push(history)
+		reports.value = next
+		refreshing.value = false
+	}
+	function refresh() { refreshing.value = true; setTimeout(() => load(), 300) }
+	function openReport(taskId: string) { uni.navigateTo({ url: '/pages/tasks/report?taskId=' + taskId }) }
+	function goBinding() { uni.reLaunch({ url: '/pages/binding/empty' }) }
+	onShow(() => load())
+</script>
+
+<style>
+	.growth-summary { margin-top: 22px; }
+	.growth-main { flex: 1; }
+	.growth-number { color: #ffffff; font-size: 30px; font-weight: 700; }
+	.trend { height: 130px; margin-top: 15px; flex-direction: row; align-items: flex-end; }
+	.trend-column { width: 60px; margin-right: 18px; align-items: center; }
+	.trend-bar { width: 34px; border-radius: 8px 8px 3px 3px; background-color: #9bcb70; }
+	.old-bar { height: 72px; }
+	.new-bar { height: 84px; background-color: #2f7d4a; }
+	.trend-copy { flex: 1; align-self: center; }
+	.trend-empty { margin-top: 14px; }
+	.history-score { color: #2f7d4a; font-size: 20px; font-weight: 700; }
+	.history-summary { margin-top: 9px; }
+</style>

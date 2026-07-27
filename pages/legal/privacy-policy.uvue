@@ -1,0 +1,42 @@
+<template>
+	<scroll-view class="page page-scroll document-page" scroll-y>
+		<view class="document-head">
+			<text class="document-kicker">未成年人数据保护</text>
+			<text class="title">隐私政策</text>
+			<text class="muted">版本1.0 · 生效日期：2026年7月26日</text>
+		</view>
+		<view class="card highlight-card">
+			<text class="card-title">我们重视学生信息安全</text>
+			<text class="body highlight-copy">只在完成登录、学生绑定、阅读任务和学习反馈所必需的范围内处理数据，不公开学生信息，不用于学生排名。</text>
+		</view>
+		<view class="card document-card">
+			<text class="doc-title doc-title-first">1. 我们处理的信息</text>
+			<text class="doc-copy">包括账户手机号、已绑定学生的脱敏档案、阅读任务、作答内容、AI评价、教师最终评价、必要的设备与错误信息。</text>
+			<text class="doc-title">2. 使用目的</text>
+			<text class="doc-copy">用于验证账户、展示已授权学生的任务、保存作答、生成学习反馈、保障提交幂等和排查服务故障。</text>
+			<text class="doc-title">3. 相机权限</text>
+			<text class="doc-copy">只有在用户主动选择“扫描绑定码”时才申请相机权限。拒绝权限后仍可手动输入绑定码。</text>
+			<text class="doc-title">4. 数据保存与保护</text>
+			<text class="doc-copy">密码和验证码不会以明文保存在普通本地存储或日志中。学生数据访问必须同时通过账户登录和有效绑定关系校验。</text>
+			<text class="doc-title">5. 第三方与共享</text>
+			<text class="doc-copy">涉及短信、微信登录或AI评价等服务时，仅提供完成对应功能所必需的信息，并要求相关服务遵守适用的数据保护要求。</text>
+			<text class="doc-title">6. 未成年人权利</text>
+			<text class="doc-copy">监护人可通过学校管理员或应用内反馈渠道提出查询、更正或删除请求。解除绑定不会直接删除学校保留的学习记录。</text>
+			<text class="doc-title">7. 联系我们</text>
+			<text class="doc-copy">如对隐私处理有疑问，请通过“帮助与反馈”提交问题，并避免在反馈正文中填写密码或验证码。</text>
+		</view>
+		<view class="safe-bottom-space"></view>
+	</scroll-view>
+</template>
+
+<script setup lang="uts"></script>
+
+<style>
+	.document-head { margin-bottom: 18px; }
+	.document-kicker { color: #4e9a68; font-size: 12px; font-weight: 700; letter-spacing: 1px; }
+	.highlight-card { margin-top: 0; border-left: 4px solid #9bcb70; background-color: #edf6ef; }
+	.highlight-copy { margin-top: 8px; }
+	.doc-title { margin-top: 20px; color: #173428; font-size: 17px; font-weight: 700; line-height: 26px; }
+	.doc-title-first { margin-top: 0; }
+	.doc-copy { margin-top: 8px; color: #385346; font-size: 15px; line-height: 27px; }
+</style>

@@ -1,0 +1,62 @@
+<template>
+	<scroll-view class="page" scroll-y>
+		<text class="title">绑定学生</text>
+		<text class="muted">扫描教师提供的二维码，或输入一次性绑定码。</text>
+		<view class="card scan-card" @click="scan">
+			<image class="scan-image" src="/static/erweima.png" mode="aspectFit"></image>
+			<view class="flex-1">
+				<text class="card-title">扫描二维码</text>
+				<text class="muted">需要使用相机权限</text>
+			</view>
+			<text class="link">开始扫描</text>
+		</view>
+		<text class="section-title">手动输入</text>
+		<view class="card">
+			<input v-model="code" class="input bind-input" maxlength="20" placeholder="请输入绑定码" />
+			<text class="muted">绑定码通常由字母和数字组成，请按教师提供的内容完整输入。</text>
+			<button class="primary-button" :disabled="loading" @click="validateCode">{{ loading ? '验证中…' : '验证绑定码' }}</button>
+		</view>
+	</scroll-view>
+</template>
+
+<script setup lang="uts">
+	import { inspectBindCode } from '@/api/mock-backend.uts'
+	const code = ref('')
+	const loading = ref(false)
+
+	function validateCode() {
+		if (code.value.trim().length == 0) {
+			uni.showToast({ title: '请输入绑定码', icon: 'none' })
+			return
+		}
+		loading.value = true
+		setTimeout(() => {
+			loading.value = false
+			const student = inspectBindCode(code.value.trim())
+			if (student == null) {
+				uni.showToast({ title: '绑定码不存在、已使用或已过期', icon: 'none' })
+				return
+			}
+			uni.navigateTo({ url: '/pages/binding/confirm' })
+		}, 300)
+	}
+
+	function scan() {
+		uni.scanCode({
+			success: (result) => {
+				code.value = result.result
+				validateCode()
+			},
+			fail: () => {
+				uni.showToast({ title: '未能扫码，请检查相机权限或手动输入', icon: 'none' })
+			}
+		})
+	}
+	onLoad((options) => { if ((options['scan'] ?? '') == '1') setTimeout(() => scan(), 180) })
+</script>
+
+<style>
+	.scan-card { flex-direction: row; align-items: center; }
+	.scan-image { width: 58px; height: 58px; margin-right: 14px; }
+	.bind-input { letter-spacing: 2px; }
+</style>

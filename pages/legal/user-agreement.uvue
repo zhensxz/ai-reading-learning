@@ -1,0 +1,35 @@
+<template>
+	<scroll-view class="page page-scroll document-page" scroll-y>
+		<view class="document-head">
+			<text class="document-kicker">AI伴读 · 合规文件</text>
+			<text class="title">用户协议</text>
+			<text class="muted">版本1.0 · 生效日期：2026年7月26日</text>
+		</view>
+		<view class="card document-card">
+			<text class="doc-title doc-title-first">1. 服务说明</text>
+			<text class="doc-copy">AI伴读为学生和家长提供阅读任务、作答、学习反馈和历史报告服务。使用本服务前，请由具备相应民事行为能力的用户或未成年人的监护人阅读并同意本协议。</text>
+			<text class="doc-title">2. 账户与学生绑定</text>
+			<text class="doc-copy">账户通过手机号等方式建立。学生档案由学校或教师创建，用户只能使用有效绑定码建立授权关系，不得尝试访问未绑定学生的数据。</text>
+			<text class="doc-title">3. 作答与评价</text>
+			<text class="doc-copy">每道题提交后不能修改。AI评价用于提供学习建议，不能替代教师判断。教师最终评价如有更新，将与AI原始评价同时保留并明确标注来源。</text>
+			<text class="doc-title">4. 使用规范</text>
+			<text class="doc-copy">用户不得冒用他人身份、绕过数据权限、干扰服务运行或上传违法有害内容。发现账户或学生绑定异常时，应及时联系学校管理员。</text>
+			<text class="doc-title">5. 服务变更与中断</text>
+			<text class="doc-copy">因维护、网络或不可抗力造成暂时中断时，我们将尽量保护已提交的作答记录并提供明确恢复提示。</text>
+			<text class="doc-title">6. 联系方式</text>
+			<text class="doc-copy">有关账户、绑定或内容问题，请优先联系任课教师或学校管理员，也可通过应用内“帮助与反馈”提交问题。</text>
+		</view>
+		<view class="safe-bottom-space"></view>
+	</scroll-view>
+</template>
+
+<script setup lang="uts"></script>
+
+<style>
+	.document-head { margin-bottom: 18px; }
+	.document-kicker { color: #4e9a68; font-size: 12px; font-weight: 700; letter-spacing: 1px; }
+	.document-card { margin-top: 0; }
+	.doc-title { margin-top: 20px; color: #173428; font-size: 17px; font-weight: 700; line-height: 26px; }
+	.doc-title-first { margin-top: 0; }
+	.doc-copy { margin-top: 8px; color: #385346; font-size: 15px; line-height: 27px; }
+</style>

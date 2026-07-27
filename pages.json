@@ -1,17 +1,50 @@
 {
-	"pages": [ //pages数组中第一项表示应用启动页，参考：https://doc.dcloud.net.cn/uni-app-x/collocation/pagesjson.html
-		{
-			"path": "pages/index/index",
-			"style": {
-				"navigationBarTitleText": "uni-app x"
-			}
-		}
+	"pages": [
+		{ "path": "pages/launch/index", "style": { "navigationStyle": "custom" } },
+		{ "path": "pages/auth/login", "style": { "navigationBarTitleText": "登录", "navigationStyle": "custom" } },
+		{ "path": "pages/auth/register", "style": { "navigationBarTitleText": "注册账号" } },
+		{ "path": "pages/auth/forgot-password", "style": { "navigationBarTitleText": "找回密码" } },
+		{ "path": "pages/auth/wechat", "style": { "navigationBarTitleText": "微信登录" } },
+		{ "path": "pages/auth/wechat/bind-phone", "style": { "navigationBarTitleText": "绑定手机号" } },
+		{ "path": "pages/auth/wechat/conflict", "style": { "navigationBarTitleText": "账户确认" } },
+		{ "path": "pages/binding/empty", "style": { "navigationBarTitleText": "绑定学生" } },
+		{ "path": "pages/binding/add", "style": { "navigationBarTitleText": "绑定学生" } },
+		{ "path": "pages/binding/confirm", "style": { "navigationBarTitleText": "确认学生" } },
+		{ "path": "pages/student/select", "style": { "navigationBarTitleText": "选择学生" } },
+		{ "path": "pages/home/index", "style": { "navigationBarTitleText": "AI伴读" } },
+		{ "path": "pages/tasks/index", "style": { "navigationBarTitleText": "阅读任务" } },
+		{ "path": "pages/tasks/detail", "style": { "navigationBarTitleText": "任务详情" } },
+		{ "path": "pages/tasks/answer", "style": { "navigationBarTitleText": "AI伴读问答" } },
+		{ "path": "pages/tasks/summary-pending", "style": { "navigationBarTitleText": "生成任务评价" } },
+		{ "path": "pages/tasks/report", "style": { "navigationBarTitleText": "任务报告" } },
+		{ "path": "pages/growth/index", "style": { "navigationBarTitleText": "成长" } },
+		{ "path": "pages/profile/index", "style": { "navigationBarTitleText": "我的" } },
+		{ "path": "pages/profile/students", "style": { "navigationBarTitleText": "学生绑定管理" } },
+		{ "path": "pages/profile/mode", "style": { "navigationBarTitleText": "模式切换" } },
+		{ "path": "pages/profile/security", "style": { "navigationBarTitleText": "账号与安全" } },
+		{ "path": "pages/legal/user-agreement", "style": { "navigationBarTitleText": "用户协议" } },
+		{ "path": "pages/legal/privacy-policy", "style": { "navigationBarTitleText": "隐私政策" } },
+		{ "path": "pages/help/ai-evaluation", "style": { "navigationBarTitleText": "AI评价说明" } },
+		{ "path": "pages/help/feedback", "style": { "navigationBarTitleText": "帮助与反馈" } },
+		{ "path": "pages/about/index", "style": { "navigationBarTitleText": "关于AI伴读" } }
 	],
 	"globalStyle": {
 		"navigationBarTextStyle": "black",
-		"navigationBarTitleText": "uni-app x",
-		"navigationBarBackgroundColor": "#F8F8F8",
-		"backgroundColor": "#F8F8F8"
+		"navigationBarTitleText": "AI伴读",
+		"navigationBarBackgroundColor": "#F6FAF5",
+		"backgroundColor": "#F6FAF5"
+	},
+	"tabBar": {
+		"color": "#66766C",
+		"selectedColor": "#1F5B45",
+		"backgroundColor": "#FBFDFB",
+		"borderStyle": "white",
+		"list": [
+			{ "pagePath": "pages/home/index", "text": "首页", "iconPath": "static/caidan.png", "selectedIconPath": "static/caidan.png" },
+			{ "pagePath": "pages/tasks/index", "text": "任务", "iconPath": "static/renwu.png", "selectedIconPath": "static/renwu.png" },
+			{ "pagePath": "pages/growth/index", "text": "成长", "iconPath": "static/shuxing.png", "selectedIconPath": "static/shuxing.png" },
+			{ "pagePath": "pages/profile/index", "text": "我的", "iconPath": "static/gerenxinxi.png", "selectedIconPath": "static/gerenxinxi.png" }
+		]
 	},
 	"uniIdRouter": {}
 }
