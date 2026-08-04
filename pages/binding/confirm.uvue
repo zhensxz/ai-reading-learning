@@ -22,12 +22,14 @@
 	import type { Student } from '@/types/models.uts'
 	import { clearPendingStudent, confirmBind, getPendingStudent, getStudents } from '@/api/mock-backend.uts'
 	import { getSafeBottomInset } from '@/utils/device.uts'
+	import { USE_MOCK_API } from '@/config/runtime.uts'
 	const student = ref<Student | null>(null)
 	const loading = ref(false)
 	const safeBottom = getSafeBottomInset()
 	onMounted(() => { student.value = getPendingStudent() })
 
 	function confirm() {
+		if (!USE_MOCK_API) { uni.showToast({ title: '真实绑定流程已改为直接提交绑定码', icon: 'none' }); return }
 		loading.value = true
 		setTimeout(() => {
 			loading.value = false

@@ -1,0 +1,39 @@
+export type ApiErrorKind = 'AUTH' | 'HTTP' | 'BUSINESS' | 'NETWORK' | 'TIMEOUT' | 'PROTOCOL'
+
+export type ApiRecoveryAction = 'NONE'
+	| 'LOGIN'
+	| 'CORRECT_INPUT'
+	| 'REFRESH_DATA'
+	| 'QUERY_CURRENT_RESULT'
+	| 'SELECT_STUDENT'
+	| 'REFRESH_CONTEXT'
+	| 'RETRY_LATER'
+	| 'CORRECT_CREDENTIALS'
+
+export class ReadingApiError extends Error {
+	kind: ApiErrorKind
+	businessCode: string
+	httpStatus: number
+	retryable: boolean
+	action: ApiRecoveryAction
+
+	constructor(kind: ApiErrorKind, message: string, businessCode: string = '', httpStatus: number = 0, retryable: boolean = false, action: ApiRecoveryAction = 'NONE') {
+		super(message)
+		this.name = 'ReadingApiError'
+		this.kind = kind
+		this.businessCode = businessCode
+		this.httpStatus = httpStatus
+		this.retryable = retryable
+		this.action = action
+	}
+}
+
+export function apiErrorMessage(error: Error): string {
+	const message = error.message
+	return message.length > 0 ? message : '请求失败，请稍后重试'
+}
+
+export function apiRecoveryAction(error: Error): ApiRecoveryAction {
+	if (error instanceof ReadingApiError) return error.action
+	return 'NONE'
+}

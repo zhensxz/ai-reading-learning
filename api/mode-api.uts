@@ -1,0 +1,17 @@
+import { requestData, requestEmpty } from '@/api/http-client.uts'
+import type { ApiRequestController } from '@/api/http-client.uts'
+import type { ModeVerificationResponse } from '@/types/api-models.uts'
+
+export function setModePasswordRequest(accountPassword: string, secondaryPassword: string, confirmSecondaryPassword: string, controller: ApiRequestController | null = null): Promise<void> {
+	return requestEmpty({ path: '/reading/learner/mode/password', method: 'PUT', data: {
+		accountPassword: accountPassword,
+		secondaryPassword: secondaryPassword,
+		confirmSecondaryPassword: confirmSecondaryPassword
+	}, controller: controller })
+}
+
+export function verifyModePasswordRequest(secondaryPassword: string, controller: ApiRequestController | null = null): Promise<ModeVerificationResponse> {
+	return requestData<ModeVerificationResponse>({ path: '/reading/learner/mode/verify', method: 'POST', data: {
+		secondaryPassword: secondaryPassword
+	}, controller: controller })
+}

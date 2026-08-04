@@ -1,54 +1,80 @@
 <template>
-	<scroll-view class="page" scroll-y refresher-enabled :refresher-triggered="refreshing" @refresherrefresh="refresh">
-		<view v-if="student != null">
-			<view class="hero">
-				<text class="white-muted">{{ mode == 'parent' ? student.name + '的阶段观察' : student.name + '的成长记录' }}</text>
-				<view class="row growth-summary">
-					<view class="growth-main"><text class="growth-number">{{ summary.completedCount }}</text><text class="white-muted">已完成任务</text></view>
-					<view class="growth-main"><text class="growth-number">{{ summary.averageScore }}</text><text class="white-muted">近期平均表现</text></view>
+	<view class="app-page-shell tab-page-transition" :class="tabTransitionActive ? 'tab-page-transition-active' : ''" :style="tabTransitionStyle" @touchstart="handleTabTouchStart" @touchmove="handleTabTouchMove" @touchend="handleTabTouchEnd" @touchcancel="handleTabTouchCancel">
+		<StudentContextHeader title="成长" :student="student" :show-back="false" :show-actions="false" :menu-reset-token="0" />
+		<scroll-view class="app-page-scroll" scroll-y refresher-enabled :refresher-triggered="refreshing" @refresherrefresh="refresh" @touchstart.stop="handleTabTouchStart" @touchmove.stop="handleTabTouchMove" @touchend.stop="handleTabTouchEnd" @touchcancel.stop="handleTabTouchCancel">
+			<view class="page growth-content">
+				<AppStateView v-if="!mockMode" symbol="…" title="成长数据暂未开放" description="后端尚未提供成长统计和历史报告接口，当前不展示演示数据。" action="查看真实任务" @action="goTasks" />
+				<view v-else-if="student != null">
+					<view class="module-panel growth-overview">
+						<view class="module-header"><text class="module-title">{{ mode == 'parent' ? '阶段观察' : '成长概览' }}</text><text class="module-note">仅供学习参考</text></view>
+						<view class="row growth-summary">
+							<view class="growth-main"><text class="growth-number">{{ summary.completedCount }}</text><text class="growth-label">已完成任务</text></view>
+							<view class="growth-divider"></view>
+							<view class="growth-main"><text class="growth-number">{{ summary.averageScore }}</text><text class="growth-label">近期平均表现</text></view>
+						</view>
+					</view>
+
+					<view class="module-panel">
+						<view class="module-header"><text class="module-title">能力维度概览</text></view>
+						<view class="card inner-card">
+							<ScoreBar label="内容理解" :value="summary.contentScore" />
+							<ScoreBar label="证据使用" :value="summary.evidenceScore" />
+							<ScoreBar label="表达完整性" :value="summary.expressionScore" />
+						</view>
+					</view>
+
+					<view class="module-panel">
+						<view class="module-header"><text class="module-title">近期趋势</text></view>
+						<view class="card inner-card">
+							<view v-if="summary.completedCount >= 2" class="trend">
+								<view class="trend-column"><view class="trend-bar old-bar"></view><text class="muted">上次</text></view>
+								<view class="trend-column"><view class="trend-bar new-bar"></view><text class="muted">本次</text></view>
+								<text class="body trend-copy">{{ mode == 'parent' ? '当前趋势基于 ' + summary.completedCount + ' 次已完成任务，不代表长期能力结论。' : '保持稳定。继续完成阅读任务后，趋势会更加可靠。' }}</text>
+							</view>
+							<text v-else class="muted trend-empty">完成更多阅读任务后，这里会形成学习趋势。</text>
+						</view>
+					</view>
+
+					<view class="module-panel module-panel-feedback">
+						<view class="module-header"><text class="module-title">历史任务报告</text><text class="module-note">{{ reports.length }} 份</text></view>
+						<view v-for="report in reports" :key="report.taskId" class="card history-card" @click="openReport(report.taskId)">
+							<view class="row-between"><text class="card-title flex-1">{{ report.taskTitle }}</text><text class="history-score">{{ report.score }}/{{ report.totalScore }}</text></view>
+							<text class="muted">{{ report.completedAt }} · {{ report.source }}</text>
+							<text class="body history-summary">{{ report.summary }}</text>
+						</view>
+					</view>
 				</view>
+				<AppStateView v-else symbol="!" title="暂无学生数据" description="请先绑定并选择一名学生。" action="去绑定" @action="goBinding" />
 			</view>
-
-			<view class="card">
-				<text class="card-title">能力维度概览</text>
-				<ScoreBar label="内容理解" :value="summary.contentScore" />
-				<ScoreBar label="证据使用" :value="summary.evidenceScore" />
-				<ScoreBar label="表达完整性" :value="summary.expressionScore" />
-			</view>
-
-			<view class="card">
-				<text class="card-title">近期趋势</text>
-				<view v-if="summary.completedCount >= 2" class="trend">
-					<view class="trend-column"><view class="trend-bar old-bar"></view><text class="muted">上次</text></view>
-					<view class="trend-column"><view class="trend-bar new-bar"></view><text class="muted">本次</text></view>
-					<text class="body trend-copy">{{ mode == 'parent' ? '当前趋势基于 ' + summary.completedCount + ' 次已完成任务，不代表长期能力结论。' : '保持稳定。继续完成阅读任务后，趋势会更加可靠。' }}</text>
-				</view>
-				<text v-else class="muted trend-empty">完成更多阅读任务后，这里会形成学习趋势。</text>
-			</view>
-
-			<text class="section-title">历史任务报告</text>
-			<view v-for="report in reports" :key="report.taskId" class="card history-card" @click="openReport(report.taskId)">
-				<view class="row-between"><text class="card-title flex-1">{{ report.taskTitle }}</text><text class="history-score">{{ report.score }}/{{ report.totalScore }}</text></view>
-				<text class="muted">{{ report.completedAt }} · {{ report.source }}</text>
-				<text class="body history-summary">{{ report.summary }}</text>
-			</view>
-		</view>
-		<AppStateView v-else symbol="!" title="暂无学生数据" description="请先绑定并选择一名学生。" action="去绑定" @action="goBinding" />
-	</scroll-view>
+		</scroll-view>
+	</view>
 </template>
 
 <script setup lang="uts">
 	import ScoreBar from '@/components/score-bar/score-bar.uvue'
 	import AppStateView from '@/components/app-state-view/app-state-view.uvue'
+	import StudentContextHeader from '@/components/student-context-header/student-context-header.uvue'
+	import { USE_MOCK_API } from '@/config/runtime.uts'
 	import type { GrowthSummary, Report, Student } from '@/types/models.uts'
-	import { getCurrentStudent, getDisplayMode, getGrowthSummary, getReport } from '@/api/mock-backend.uts'
+	import { getDisplayMode, getGrowthSummary, getReport } from '@/api/mock-backend.uts'
+	import { getCurrentStudent } from '@/services/student-state.uts'
+	import { getPreviousTabVisit, recordTabVisit, TabPageTransitionController, TabSwipeController } from '@/utils/tab-swipe.uts'
 	const student = ref<Student | null>(null)
 	const summary = ref<GrowthSummary>({ completedCount: 0, averageScore: 0, contentScore: 0, evidenceScore: 0, expressionScore: 0 })
 	const reports = ref<Report[]>([])
 	const refreshing = ref(false)
 	const mode = ref('student')
+	const mockMode = USE_MOCK_API
+	const tabSwipe = new TabSwipeController(2)
+	const tabTransitionStyle = ref('transform: translateX(0px); opacity: 1;')
+	const tabTransitionActive = ref(false)
+	const tabTransition = new TabPageTransitionController(2, (style: string, active: boolean) => {
+		tabTransitionStyle.value = style
+		tabTransitionActive.value = active
+	})
 	function load() {
 		student.value = getCurrentStudent()
+		if (!mockMode) { refreshing.value = false; return }
 		mode.value = getDisplayMode()
 		summary.value = getGrowthSummary()
 		const next = new Array<Report>()
@@ -60,15 +86,34 @@
 		refreshing.value = false
 	}
 	function refresh() { refreshing.value = true; setTimeout(() => load(), 300) }
-	function openReport(taskId: string) { uni.navigateTo({ url: '/pages/tasks/report?taskId=' + taskId }) }
+	function openReport(taskId: string) { uni.navigateTo({ url: '/pages/tasks/report-real?taskId=' + taskId }) }
 	function goBinding() { uni.reLaunch({ url: '/pages/binding/empty' }) }
-	onShow(() => load())
+	function goTasks() { uni.switchTab({ url: '/pages/tasks/index' }) }
+	function handleTabTouchStart(event: TouchEvent) { tabSwipe.start(event) }
+	function handleTabTouchMove(event: TouchEvent) { tabTransition.begin(tabSwipe.move(event), event) }
+	function handleTabTouchEnd(event: TouchEvent) { tabTransition.begin(tabSwipe.end(event), event) }
+	function handleTabTouchCancel(event: TouchEvent) { tabTransition.begin(tabSwipe.cancel(event), event) }
+	function handleSystemBack(): boolean | null {
+		const target = getPreviousTabVisit(2)
+		if (target == null) return null
+		tabSwipe.reset()
+		tabTransition.beginBack(target)
+		return true
+	}
+	onBackPress((): boolean | null => handleSystemBack())
+	onShow(() => { recordTabVisit(2); tabTransition.playEnter(); load() })
+	onHide(() => { tabSwipe.reset(); tabTransition.reset() })
 </script>
 
 <style>
+	.growth-content { height: auto; padding-top: 0; }
+	.growth-overview { margin-top: 14px; background-color: #eaf4eb; }
 	.growth-summary { margin-top: 22px; }
-	.growth-main { flex: 1; }
-	.growth-number { color: #ffffff; font-size: 30px; font-weight: 700; }
+	.growth-main { flex: 1; align-items: center; }
+	.growth-number { color: #1f5b45; font-size: 30px; font-weight: 700; }
+	.growth-label { margin-top: 3px; color: #61736a; font-size: 12px; }
+	.growth-divider { width: 1px; height: 52px; background-color: #d2e1d5; }
+	.inner-card { margin-top: 10px; padding-top: 7px; }
 	.trend { height: 130px; margin-top: 15px; flex-direction: row; align-items: flex-end; }
 	.trend-column { width: 60px; margin-right: 18px; align-items: center; }
 	.trend-bar { width: 34px; border-radius: 8px 8px 3px 3px; background-color: #9bcb70; }

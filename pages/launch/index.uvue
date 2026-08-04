@@ -9,28 +9,72 @@
 		<text class="launch-title">AI伴读</text>
 		<text class="launch-subtitle">让每一次阅读都有回应</text>
 		<view class="loading-track"><view class="loading-value"></view></view>
-		<text class="muted">正在检查登录状态…</text>
-		<button v-if="showRetry" class="secondary-button retry" @click="routeNext">重新检查</button>
+		<text class="muted launch-message">{{ launchMessage }}</text>
+		<view v-if="showRetry" class="retry-actions">
+			<button class="secondary-button retry" :disabled="checking" @click="routeNext">{{ checking ? '正在重试…' : '重新检查' }}</button>
+			<button class="login-link" :disabled="checking" @click="resetAndLogin">清除旧状态并重新登录</button>
+		</view>
 	</view>
 </template>
 
 <script setup lang="uts">
-	import { getCurrentStudent, getStudents, isLoggedIn, selectStudent } from '@/api/mock-backend.uts'
+	import { ApiRequestController } from '@/api/http-client.uts'
+	import { restoreLearnerProfile } from '@/services/reading-service.uts'
+	import { getCurrentStudent, selectStudent } from '@/services/student-state.uts'
+	import { hasLocalSession, redirectToLogin } from '@/services/session-service.uts'
+	import { apiErrorMessage, apiRecoveryAction, ReadingApiError } from '@/types/errors.uts'
+	import { debugError, debugLog } from '@/utils/debug-log.uts'
 	import { getSafeBottomInset, getStatusBarInset } from '@/utils/device.uts'
 
 	const showRetry = ref(false)
+	const checking = ref(false)
+	const launchMessage = ref('正在检查登录状态…')
 	const safeTop = getStatusBarInset()
 	const safeBottom = getSafeBottomInset()
+	const profileController = new ApiRequestController()
+	let routeGeneration = 0
 
-	function routeNext() {
+	function openLogin(message: string = '') {
+		redirectToLogin(message)
+	}
+
+	function resetAndLogin() {
+		openLogin('已清除旧登录状态，请重新登录')
+	}
+
+	function sessionCannotBeRestored(error: Error): boolean {
+		if (!(error instanceof ReadingApiError)) return false
+		const action = apiRecoveryAction(error)
+		// 只有服务端明确确认认证失效时才自动清理会话。资料缺失、权限配置错误、
+		// 超时或其他服务异常均保留 Token，避免局部故障被放大成全局退出。
+		return action == 'LOGIN' || error.kind == 'AUTH' || error.httpStatus == 401
+	}
+
+	async function routeNext() {
+		if (checking.value) {
+			debugLog('LAUNCH', 'route check ignored because another check is running')
+			return
+		}
+		checking.value = true
+		routeGeneration += 1
+		const generation = routeGeneration
+		profileController.abortAll()
 		showRetry.value = false
-		setTimeout(() => {
-			if (!isLoggedIn()) {
-				uni.reLaunch({ url: '/pages/auth/login' })
-				return
-			}
-			const students = getStudents()
+		launchMessage.value = '正在检查登录状态…'
+		const localSessionPresent = hasLocalSession()
+		debugLog('LAUNCH', 'checking local session token=' + (localSessionPresent ? 'present' : 'absent'))
+		if (!localSessionPresent) {
+			debugLog('LAUNCH', 'no local session; routing to login')
+			openLogin()
+			checking.value = false
+			return
+		}
+		try {
+			const students = await restoreLearnerProfile(profileController)
+			if (generation != routeGeneration) return
+			debugLog('LAUNCH', 'profile restore success students=' + students.length.toString())
 			if (students.length == 0) {
+				debugLog('LAUNCH', 'reLaunch -> /pages/binding/empty')
 				uni.reLaunch({ url: '/pages/binding/empty' })
 				return
 			}
@@ -41,10 +85,30 @@
 			}
 			if (getCurrentStudent() != null) uni.switchTab({ url: '/pages/home/index' })
 			else uni.reLaunch({ url: '/pages/student/select' })
-		}, 450)
+		} catch (error) {
+			if (generation != routeGeneration) return
+			const caughtError = error as Error
+			if (caughtError instanceof ReadingApiError) {
+				debugError('LAUNCH', 'profile restore failed kind=' + caughtError.kind + ' httpStatus=' + caughtError.httpStatus.toString() + ' businessCode=' + (caughtError.businessCode.length > 0 ? caughtError.businessCode : '-') + ' message=' + caughtError.message)
+			} else {
+				debugError('LAUNCH', 'profile restore failed unexpectedError=' + caughtError.message)
+			}
+			if (!hasLocalSession() || sessionCannotBeRestored(caughtError)) {
+				openLogin('原登录账号已失效，请重新登录')
+				return
+			}
+			launchMessage.value = apiErrorMessage(caughtError)
+			showRetry.value = true
+		} finally {
+			if (generation == routeGeneration) checking.value = false
+		}
 	}
 
-	onMounted(() => routeNext())
+	onMounted(() => {
+		debugLog('LAUNCH', 'launch page mounted; starting session restore')
+		routeNext()
+	})
+	onUnmounted(() => { routeGeneration += 1; profileController.abortAll(); checking.value = false })
 </script>
 
 <style>
@@ -59,5 +123,9 @@
 	.launch-subtitle { margin-top: 8px; margin-bottom: 40px; color: #607267; }
 	.loading-track { width: 74px; height: 5px; margin-bottom: 14px; border-radius: 3px; background-color: #d9e9dc; overflow: hidden; }
 	.loading-value { width: 46px; height: 5px; border-radius: 3px; background-color: #2f7d4a; }
-	.retry { width: 180px; }
+	.launch-message { margin-top: 2px; text-align: center; }
+	.retry-actions { width: 230px; margin-top: 14px; align-items: center; }
+	.retry { width: 180px; margin-top: 0; }
+	.login-link { height: 42px; margin-top: 8px; padding: 0 10px; background-color: transparent; color: #1f5b45; font-size: 13px; line-height: 42px; }
+	.login-link::after { border: none; }
 </style>

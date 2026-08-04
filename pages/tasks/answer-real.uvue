@@ -1,0 +1,385 @@
+<template>
+	<view class="app-page-shell answer-page">
+		<StudentContextHeader title="阅读问答" :student="student" :show-back="true" :show-actions="false" :menu-reset-token="0" />
+		<view class="task-bar">
+			<text class="task-title">{{ taskTitle }}</text>
+			<text v-if="question != null" class="task-progress">第 {{ question.sortNo }} 题 · {{ question.typeLabel }} · {{ question.totalScore }} 分</text>
+		</view>
+
+		<scroll-view class="answer-scroll" scroll-y>
+			<view class="answer-content">
+				<view v-if="loading" class="card state-card"><text class="muted">正在获取下一道题…</text></view>
+				<AppStateView v-else-if="loadError.length > 0" symbol="!" title="题目暂不可用" :description="loadError" action="重新加载" @action="loadNextQuestion" />
+
+				<view v-else-if="completed" class="card completed-card">
+					<text class="completed-mark">✓</text>
+					<text class="completed-title">本次任务答案已全部保存</text>
+					<text class="muted completed-copy">所有逐题评价完成后，后端会自动生成 AI 整体评价。</text>
+					<button class="primary-button" @click="openSummary">查看整体评价</button>
+					<button class="secondary-button" @click="goTasks">返回任务列表</button>
+				</view>
+
+				<template v-else-if="question != null">
+					<view class="card question-card">
+						<text class="question-kicker">AI伴读 · 第 {{ question.sortNo }} 题</text>
+						<text class="question-prompt">{{ question.prompt }}</text>
+						<view v-if="isChoiceQuestion" class="option-list">
+							<view v-for="option in question.options" :key="option.key" class="option-row" :class="optionClass(option.key)" @click="toggleOption(option.key)">
+								<view class="option-key"><text class="option-key-text">{{ option.key }}</text></view>
+								<text class="option-text flex-1">{{ option.text }}</text>
+								<text v-if="isCorrectOption(option.key)" class="correct-mark">✓</text>
+							</view>
+						</view>
+						<textarea v-else v-model="textAnswer" class="answer-input" maxlength="10000" auto-height placeholder="请输入回答，发送后不能修改" :disabled="inputLocked" @input="saveDraft" />
+					</view>
+
+					<view v-if="pending != null && evaluation == null" class="card pending-card">
+						<text class="card-title">上次发送结果尚未确认</text>
+						<text class="muted pending-copy">答案快照和 requestId 已保存在本机。重试会发送完全相同的内容，不会生成新编号。</text>
+						<button class="primary-button" :disabled="submitting" @click="submitSavedAnswer">{{ submitting ? '正在确认…' : '使用原编号重试' }}</button>
+					</view>
+
+					<view v-if="awaitingEvaluation && evaluation == null" class="card pending-card">
+						<text class="card-title">答案已保存</text>
+						<text class="muted pending-copy">AI 服务暂时无法立即返回评价，本题不能重新作答。可继续查询逐题评价。</text>
+						<button class="secondary-button" @click="queryEvaluation">查询评价</button>
+					</view>
+
+					<view v-if="evaluation != null" class="card evaluation-card">
+						<view class="row-between"><text class="card-title">逐题评价</text><text class="badge">{{ evaluationStatusLabel }}</text></view>
+						<template v-if="evaluation.answerStatus == 'EVALUATED'">
+							<text v-if="evaluation.score != null" class="score">{{ evaluation.score }}/{{ evaluation.totalScore }} 分</text>
+							<view v-if="evaluation.dimensionScores.length > 0" class="dimension-list">
+								<view v-for="item in evaluation.dimensionScores" :key="item.code" class="dimension-item">
+									<view class="row-between"><text class="dimension-name">{{ item.name }}</text><text class="dimension-score">{{ item.score }}/{{ item.maxScore }}</text></view>
+									<text class="muted">{{ item.comment }}</text>
+								</view>
+							</view>
+							<view v-if="hasAnalysis" class="feedback-block"><text class="feedback-label">题目解析</text><text class="body">{{ evaluation.analysis }}</text></view>
+							<view v-if="hasEvaluation" class="feedback-block"><text class="feedback-label">评价</text><text class="body">{{ evaluation.evaluation }}</text></view>
+							<view v-if="hasSuggestion" class="feedback-block"><text class="feedback-label">建议</text><text class="body">{{ evaluation.suggestion }}</text></view>
+						</template>
+						<text v-else-if="evaluation.answerStatus == 'EVALUATION_FAILED'" class="body feedback-block">答案已经保存，但评价暂时生成失败。本题不能重新作答。</text>
+						<template v-else>
+							<text class="body feedback-block">答案已经保存，评价正在生成。本题不能重新作答。</text>
+							<button v-if="pollStopped" class="secondary-button" @click="queryEvaluation">重新查询评价</button>
+						</template>
+						<button v-if="canContinue" class="primary-button" @click="loadNextQuestion">继续下一题</button>
+					</view>
+				</template>
+			</view>
+		</scroll-view>
+
+		<view v-if="question != null && evaluation == null && pending == null && !awaitingEvaluation" class="fixed-action">
+			<button class="primary-button send-button" :disabled="!canSubmit || submitting" @click="confirmSubmit">{{ submitting ? '发送中…' : '发送答案' }}</button>
+			<text class="send-note">每道题只能成功提交一次，发送前请检查答案</text>
+			<view :style="'height:' + safeBottom + 'px'"></view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import AppStateView from '@/components/app-state-view/app-state-view.uvue'
+	import StudentContextHeader from '@/components/student-context-header/student-context-header.uvue'
+	import type { ReadingAnswerEvaluation, ReadingQuestion, Student, TaskItem } from '@/types/models.uts'
+	import { getNextQuestion, getReadingEvaluation, getTaskDetail, submitReadingAnswer } from '@/services/reading-service.uts'
+	import { getCurrentStudent, getCurrentStudentId } from '@/services/student-state.uts'
+	import { apiErrorMessage, apiRecoveryAction } from '@/types/errors.uts'
+	import type { PendingAnswerRequest } from '@/services/answer-request-service.uts'
+	import { clearAnswerDraft, clearPendingAnswer, createUuid, getActivePendingAnswer, getAnswerDraft, getPendingAnswer, saveAnswerDraft, savePendingAnswer } from '@/services/answer-request-service.uts'
+	import { getSafeBottomInset } from '@/utils/device.uts'
+
+	const taskId = ref('')
+	const studentId = ref('')
+	const student = ref<Student | null>(null)
+	const task = ref<TaskItem | null>(null)
+	const question = ref<ReadingQuestion | null>(null)
+	const evaluation = ref<ReadingAnswerEvaluation | null>(null)
+	const pending = ref<PendingAnswerRequest | null>(null)
+	const selectedOptionKeys = ref<string[]>([])
+	const textAnswer = ref('')
+	const loading = ref(false)
+	const submitting = ref(false)
+	const awaitingEvaluation = ref(false)
+	const completed = ref(false)
+	const loadError = ref('')
+	const pollStopped = ref(false)
+	const safeBottom = getSafeBottomInset()
+	let pollTimer = 0
+	let pollCount = 0
+
+	const taskTitle = computed(() => task.value == null ? '阅读问答' : task.value.title)
+	const isChoiceQuestion = computed(() => question.value != null && (question.value.type == 'SINGLE_CHOICE' || question.value.type == 'MULTIPLE_CHOICE'))
+	const inputLocked = computed(() => pending.value != null || evaluation.value != null || awaitingEvaluation.value || submitting.value)
+	const canSubmit = computed(() => {
+		if (question.value == null || inputLocked.value) return false
+		if (isChoiceQuestion.value) return selectedOptionKeys.value.length > 0
+		return textAnswer.value.trim().length > 0
+	})
+	const canContinue = computed(() => evaluation.value != null && (evaluation.value.answerStatus == 'EVALUATED' || evaluation.value.answerStatus == 'EVALUATION_FAILED'))
+	const evaluationStatusLabel = computed(() => {
+		if (evaluation.value == null) return ''
+		if (evaluation.value.answerStatus == 'EVALUATED') return '评价完成'
+		if (evaluation.value.answerStatus == 'EVALUATION_FAILED') return '评价失败'
+		return '评价生成中'
+	})
+	const hasAnalysis = computed(() => {
+		const result = evaluation.value
+		if (result == null) return false
+		const value = result.analysis
+		return value != null && value.length > 0
+	})
+	const hasEvaluation = computed(() => {
+		const result = evaluation.value
+		if (result == null) return false
+		const value = result.evaluation
+		return value != null && value.length > 0
+	})
+	const hasSuggestion = computed(() => {
+		const result = evaluation.value
+		if (result == null) return false
+		const value = result.suggestion
+		return value != null && value.length > 0
+	})
+
+	function stopPolling() { if (pollTimer != 0) clearTimeout(pollTimer); pollTimer = 0 }
+
+	function restoreLocalState() {
+		const current = question.value
+		if (current == null) return
+		pending.value = getPendingAnswer(studentId.value, taskId.value, current.id)
+		selectedOptionKeys.value = []
+		textAnswer.value = ''
+		const saved = pending.value
+		if (saved != null) {
+			selectedOptionKeys.value = saved.selectedOptionKeys.slice()
+			textAnswer.value = saved.text
+			return
+		}
+		const draft = getAnswerDraft(studentId.value, taskId.value, current.id)
+		if (isChoiceQuestion.value && draft.length > 0) selectedOptionKeys.value = draft.split('|')
+		else textAnswer.value = draft
+	}
+
+	async function loadNextQuestion() {
+		stopPolling()
+		loading.value = true
+		loadError.value = ''
+		evaluation.value = null
+		pending.value = null
+		awaitingEvaluation.value = false
+		pollStopped.value = false
+		try {
+			const next = await getNextQuestion(studentId.value, taskId.value)
+			completed.value = next.completed
+			question.value = next.question
+			if (question.value != null) restoreLocalState()
+		} catch (error) {
+			question.value = null
+			loadError.value = apiErrorMessage(error as Error)
+		} finally { loading.value = false }
+	}
+
+	function toggleOption(key: string) {
+		const current = question.value
+		if (current == null || inputLocked.value) return
+		if (current.type == 'SINGLE_CHOICE') selectedOptionKeys.value = [key]
+		else {
+			const index = selectedOptionKeys.value.indexOf(key)
+			if (index >= 0) selectedOptionKeys.value.splice(index, 1)
+			else selectedOptionKeys.value.push(key)
+		}
+		saveDraft()
+	}
+
+	function saveDraft() {
+		const current = question.value
+		if (current == null || inputLocked.value) return
+		const value = isChoiceQuestion.value ? selectedOptionKeys.value.join('|') : textAnswer.value
+		saveAnswerDraft(studentId.value, taskId.value, current.id, value)
+	}
+
+	function isCorrectOption(key: string): boolean {
+		const result = evaluation.value
+		if (result == null || result.correctOptionKeys == null) return false
+		return result.correctOptionKeys.indexOf(key) >= 0
+	}
+
+	function optionClass(key: string): string {
+		if (isCorrectOption(key)) return 'option-correct'
+		if (selectedOptionKeys.value.indexOf(key) >= 0) return evaluation.value == null ? 'option-selected' : 'option-selected-wrong'
+		return ''
+	}
+
+	function createPendingRequest(): PendingAnswerRequest {
+		const current = question.value as ReadingQuestion
+		const normalizedKeys = new Array<string>()
+		for (let i = 0; i < current.options.length; i++) {
+			const key = current.options[i].key
+			if (selectedOptionKeys.value.indexOf(key) >= 0) normalizedKeys.push(key)
+		}
+		return {
+			requestId: createUuid(),
+			question: current,
+			answerType: isChoiceQuestion.value ? 'choice' : 'text',
+			selectedOptionKeys: normalizedKeys,
+			text: textAnswer.value.trim()
+		}
+	}
+
+	function confirmSubmit() {
+		if (!canSubmit.value || question.value == null) return
+		uni.showModal({
+			title: '确认发送当前答案？',
+			content: '每道题只能回答一次，发送后不能修改。',
+			confirmText: '确认发送',
+			success: (result) => {
+				const current = question.value
+				if (!result.confirm || current == null) return
+				const created = createPendingRequest()
+				pending.value = created
+				savePendingAnswer(studentId.value, taskId.value, current.id, created)
+				submitSavedAnswer()
+			}
+		})
+	}
+
+	function pendingBody(saved: PendingAnswerRequest): UTSJSONObject {
+		if (saved.answerType == 'choice') return { selectedOptionKeys: saved.selectedOptionKeys }
+		return { text: saved.text }
+	}
+
+	async function submitSavedAnswer() {
+		const current = question.value
+		const saved = pending.value
+		if (current == null || saved == null || submitting.value) return
+		submitting.value = true
+		try {
+			const result = await submitReadingAnswer(studentId.value, taskId.value, current.id, saved.requestId, pendingBody(saved))
+			evaluation.value = result
+			clearPendingAnswer(studentId.value, taskId.value, current.id)
+			clearAnswerDraft(studentId.value, taskId.value, current.id)
+			pending.value = null
+			if (result.answerStatus == 'RECEIVED' || result.answerStatus == 'EVALUATING') startPolling()
+		} catch (error) {
+			const action = apiRecoveryAction(error as Error)
+			// 后端 v1 用成功响应中的 answerStatus 表达 AI 评价失败，不再通过 AI 业务异常码表达。
+			// 冲突或“题目已答”时保留原 requestId，并查询服务端已经保存的结果。
+			if (action == 'QUERY_CURRENT_RESULT' || action == 'REFRESH_CONTEXT') {
+				awaitingEvaluation.value = true
+				uni.showToast({ title: '正在确认服务端已保存的答案', icon: 'none' })
+				await queryEvaluation(action == 'REFRESH_CONTEXT')
+				return
+			}
+			uni.showModal({ title: '发送结果尚未确认', content: apiErrorMessage(error as Error) + '。已保留原 requestId，请使用原编号重试。', showCancel: false })
+		} finally { submitting.value = false }
+	}
+
+	function startPolling() { stopPolling(); pollCount = 0; pollStopped.value = false; scheduleNextPoll() }
+
+	function scheduleNextPoll() {
+		if (pollCount >= 10) { pollStopped.value = true; return }
+		const delay = pollCount < 5 ? 2000 : 5000
+		pollTimer = setTimeout(() => { queryEvaluation() }, delay)
+	}
+
+	async function queryEvaluation(refreshProgressIfMissing: boolean = false) {
+		const current = question.value
+		if (current == null) return
+		stopPolling()
+		try {
+			const result = await getReadingEvaluation(studentId.value, taskId.value, current.id)
+			evaluation.value = result
+			awaitingEvaluation.value = false
+			// 评价查询能返回任一状态，就已经确认答案保存成功，本地幂等请求可以清除。
+			clearPendingAnswer(studentId.value, taskId.value, current.id)
+			clearAnswerDraft(studentId.value, taskId.value, current.id)
+			pending.value = null
+			if (result.answerStatus == 'RECEIVED' || result.answerStatus == 'EVALUATING') { pollCount += 1; scheduleNextPoll() }
+			else {
+				pollStopped.value = false
+			}
+		} catch (error) {
+			if (refreshProgressIfMissing && apiRecoveryAction(error as Error) == 'REFRESH_DATA') {
+				clearPendingAnswer(studentId.value, taskId.value, current.id)
+				clearAnswerDraft(studentId.value, taskId.value, current.id)
+				pending.value = null
+				awaitingEvaluation.value = false
+				await loadNextQuestion()
+				return
+			}
+			pollStopped.value = true
+			uni.showToast({ title: apiErrorMessage(error as Error), icon: 'none' })
+		}
+	}
+
+	function goTasks() { uni.switchTab({ url: '/pages/tasks/index' }) }
+	function openSummary() { uni.redirectTo({ url: '/pages/tasks/summary-real?taskId=' + taskId.value }) }
+
+	async function initialize(options: OnLoadOptions) {
+		taskId.value = options['taskId'] ?? ''
+		student.value = getCurrentStudent()
+		studentId.value = getCurrentStudentId()
+		if (taskId.value.length == 0 || studentId.value.length == 0) { loadError.value = '任务或学生信息不完整'; return }
+		try { task.value = await getTaskDetail(studentId.value, taskId.value) }
+		catch (error) { loadError.value = apiErrorMessage(error as Error) }
+		if (loadError.value.length > 0) return
+		const active = getActivePendingAnswer(studentId.value, taskId.value)
+		if (active != null) {
+			question.value = active.question
+			pending.value = active
+			selectedOptionKeys.value = active.selectedOptionKeys.slice()
+			textAnswer.value = active.text
+			await submitSavedAnswer()
+			return
+		}
+		await loadNextQuestion()
+	}
+
+	onLoad((options) => { initialize(options) })
+	onShow(() => {
+		student.value = getCurrentStudent()
+		const result = evaluation.value
+		if (awaitingEvaluation.value) queryEvaluation()
+		else if (result != null && (result.answerStatus == 'RECEIVED' || result.answerStatus == 'EVALUATING')) startPolling()
+	})
+	onHide(() => { stopPolling(); saveDraft() })
+	onUnload(() => { stopPolling(); saveDraft() })
+</script>
+
+<style>
+	.answer-page { height: 100%; background-color: #f6faf5; }
+	.task-bar { padding: 14px 18px; border-bottom: 1px solid #dce9df; background-color: #fbfdfb; }
+	.task-title { color: #173428; font-size: 17px; font-weight: 700; line-height: 24px; }
+	.task-progress { margin-top: 3px; color: #66796d; font-size: 12px; }
+	.answer-scroll { flex: 1; height: 0; }
+	.answer-content { padding: 4px 18px 150px; box-sizing: border-box; }
+	.state-card, .completed-card { margin-top: 24px; align-items: center; text-align: center; }
+	.completed-mark { width: 52px; height: 52px; border-radius: 26px; background-color: #dff1e3; color: #26734b; font-size: 28px; line-height: 52px; text-align: center; }
+	.completed-title { margin-top: 14px; color: #173428; font-size: 20px; font-weight: 700; }
+	.completed-copy { margin-top: 8px; text-align: center; }
+	.question-card { padding: 20px; border-color: #d1e2d5; background-color: #fbfdfb; }
+	.question-kicker { color: #2f7049; font-size: 12px; font-weight: 700; }
+	.question-prompt { margin-top: 10px; color: #173428; font-size: 18px; font-weight: 700; line-height: 29px; }
+	.option-list { margin-top: 16px; }
+	.option-row { min-height: 54px; margin-top: 10px; padding: 10px 12px; border: 1px solid #dce7df; border-radius: 14px; background-color: #f8fbf7; flex-direction: row; align-items: center; box-sizing: border-box; }
+	.option-selected { border-color: #2f7d4a; background-color: #e9f6ed; }
+	.option-correct { border-color: #2f8d59; background-color: #e4f6ea; }
+	.option-selected-wrong { border-color: #bb554d; background-color: #fff0ef; }
+	.option-key { width: 30px; height: 30px; margin-right: 10px; border-radius: 15px; background-color: #e0ece3; align-items: center; justify-content: center; }
+	.option-key-text { color: #285840; font-size: 13px; font-weight: 700; }
+	.option-text { color: #28483a; font-size: 15px; line-height: 23px; }
+	.correct-mark { color: #278451; font-size: 20px; font-weight: 700; }
+	.answer-input { width: 100%; min-height: 150px; margin-top: 18px; padding: 14px; border: 1px solid #dce7df; border-radius: 15px; background-color: #f8fbf7; box-sizing: border-box; }
+	.pending-card { border-color: #e8c878; background-color: #fff9e9; }
+	.pending-copy { margin-top: 8px; }
+	.evaluation-card { border-color: #cfe1d4; }
+	.score { margin-top: 16px; color: #1f5b45; font-size: 28px; font-weight: 700; }
+	.feedback-block { margin-top: 16px; }
+	.feedback-label { margin-bottom: 5px; color: #28483a; font-size: 14px; font-weight: 700; }
+	.dimension-list { margin-top: 12px; }
+	.dimension-item { margin-top: 8px; padding: 10px; border-radius: 12px; background-color: #edf6ef; }
+	.dimension-name, .dimension-score { color: #285840; font-size: 13px; font-weight: 700; }
+	.send-button { margin-top: 0; }
+	.send-note { margin-top: 6px; color: #7a6b57; font-size: 11px; text-align: center; }
+</style>

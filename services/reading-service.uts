@@ -1,0 +1,265 @@
+import { bindWechatPhoneRequest, loginRequest, logoutRequest, profileRequest, sendWechatBindSmsRequest, sessionRequest, wechatLoginRequest } from '@/api/auth-api.uts'
+import { bindStudentRequest, studentsRequest, unbindStudentRequest } from '@/api/student-api.uts'
+import { nextQuestionRequest, taskDetailRequest, tasksRequest } from '@/api/task-api.uts'
+import { evaluationRequest, submitAnswerRequest, taskSummaryRequest } from '@/api/answer-api.uts'
+import type { ApiRequestController } from '@/api/http-client.uts'
+import type { AnswerEvaluationResponse, LearnerProfileResponse, LoginResponse, QuestionResponse, StudentBindingResponse, StudentResponse, TaskResponse, TaskSummaryResponse, WechatLoginResponse } from '@/types/api-models.uts'
+import type { NextReadingQuestion, ReadingAnswerEvaluation, ReadingDimensionScore, ReadingQuestion, ReadingQuestionOption, ReadingTaskSummary, Student, TaskItem } from '@/types/models.uts'
+import { cacheStudents, selectStudent } from '@/services/student-state.uts'
+import { clearSession, saveProfileIdentity, saveSession } from '@/services/session-service.uts'
+import { debugLog } from '@/utils/debug-log.uts'
+
+function mapStudent(dto: StudentResponse): Student {
+	return {
+		id: dto.studentId.toString(),
+		name: dto.studentName,
+		// v1 学生摘要只提供学校和班级 ID，不提供名称；展示真实编号，避免误报“未同步”。
+		school: dto.schoolId > 0 ? '学校编号 ' + dto.schoolId.toString() : '',
+		grade: '',
+		className: dto.classId > 0 ? '班级编号 ' + dto.classId.toString() : '',
+		studentNo: dto.studentNo,
+		schoolId: dto.schoolId.toString(),
+		classId: dto.classId.toString(),
+		pendingCount: 0
+	}
+}
+
+function applyStudentBinding(binding: StudentBindingResponse): Student[] {
+	debugLog('STUDENT', 'binding snapshot status=' + binding.status + ' declaredCount=' + binding.count.toString() + ' studentsLength=' + binding.students.length.toString())
+	const students = new Array<Student>()
+	for (let i = 0; i < binding.students.length; i++) students.push(mapStudent(binding.students[i]))
+	cacheStudents(students)
+	if (students.length == 1) selectStudent(students[0].id)
+	return students
+}
+
+function mapTaskStatus(displayStatus: string, summaryStatus: string): string {
+	if (displayStatus == 'NOT_STARTED') return 'TODO'
+	if (displayStatus == 'EXPIRED') return 'OVERDUE'
+	if (displayStatus == 'COMPLETED' && (summaryStatus == 'NOT_READY' || summaryStatus == 'PENDING' || summaryStatus == 'GENERATING')) return 'GENERATING'
+	return displayStatus
+}
+
+function mapDimensionName(code: string): string {
+	if (code == 'CONTENT_UNDERSTANDING') return '内容理解'
+	if (code == 'EVIDENCE_USE') return '原文应用'
+	if (code == 'EXPRESSION_COMPLETENESS') return '表达完整性'
+	return code
+}
+
+function mapDimensionMaxScore(code: string): number {
+	if (code == 'CONTENT_UNDERSTANDING') return 4
+	if (code == 'EVIDENCE_USE') return 3
+	if (code == 'EXPRESSION_COMPLETENESS') return 3
+	return 0
+}
+
+function mapTask(dto: TaskResponse): TaskItem {
+	return {
+		id: dto.taskId.toString(),
+		taskStudentId: dto.taskStudentId.toString(),
+		title: dto.taskName,
+		book: dto.bookTitle,
+		chapter: dto.chapterTitle,
+		teacher: '',
+		description: dto.taskDescription ?? '',
+		startAt: dto.startTime,
+		deadline: dto.deadline,
+		status: mapTaskStatus(dto.displayStatus, dto.summaryStatus),
+		answeredCount: dto.answeredCount,
+		totalCount: dto.questionCount,
+		totalScore: 0,
+		canContinue: dto.canContinue,
+		summaryStatus: dto.summaryStatus
+	}
+}
+
+function questionTypeLabel(type: string): string {
+	if (type == 'SINGLE_CHOICE') return '单选题'
+	if (type == 'MULTIPLE_CHOICE') return '多选题'
+	if (type == 'FILL_BLANK') return '填空题'
+	if (type == 'SHORT_ANSWER') return '简答题'
+	return '阅读题'
+}
+
+function mapQuestion(dto: QuestionResponse): ReadingQuestion {
+	const options = new Array<ReadingQuestionOption>()
+	for (let i = 0; i < dto.options.length; i++) {
+		options.push({ key: dto.options[i].key, text: dto.options[i].text })
+	}
+	return {
+		id: dto.taskQuestionId.toString(),
+		sortNo: dto.sortNo,
+		type: dto.questionType,
+		typeLabel: questionTypeLabel(dto.questionType),
+		difficulty: dto.difficulty,
+		prompt: dto.stem,
+		options: options,
+		totalScore: dto.totalScore
+	}
+}
+
+function mapEvaluation(dto: AnswerEvaluationResponse): ReadingAnswerEvaluation {
+	const dimensions = new Array<ReadingDimensionScore>()
+	for (let i = 0; i < dto.dimensionScores.length; i++) {
+		const item = dto.dimensionScores[i]
+		dimensions.push({ code: item.code, name: mapDimensionName(item.code), score: item.score, maxScore: mapDimensionMaxScore(item.code), comment: item.comment })
+	}
+	return {
+		answerId: dto.answerId.toString(),
+		taskQuestionId: dto.taskQuestionId.toString(),
+		answerStatus: dto.answerStatus,
+		score: dto.score,
+		totalScore: dto.totalScore,
+		correctOptionKeys: dto.correctOptionKeys,
+		referenceAnswer: dto.referenceAnswer,
+		analysis: dto.analysis,
+		evaluation: dto.evaluation,
+		suggestion: dto.suggestion,
+		dimensionScores: dimensions,
+		submittedTime: dto.submittedTime
+	}
+}
+
+function mapSummary(dto: TaskSummaryResponse): ReadingTaskSummary {
+	return {
+		taskStudentId: dto.taskStudentId.toString(),
+		summaryStatus: dto.summaryStatus,
+		totalScore: dto.totalScore,
+		summary: dto.summary,
+		strengths: dto.strengths,
+		improvements: dto.improvements
+	}
+}
+
+export async function loginAccount(phoneNumber: string, password: string, controller: ApiRequestController | null = null): Promise<Student[]> {
+	debugLog('LOGIN', 'calling real backend login endpoint')
+	const result = await loginRequest(phoneNumber, password, controller)
+	debugLog('LOGIN', 'backend login success; token=present bindingStatus=' + result.studentBinding.status + ' bindingCount=' + result.studentBinding.count.toString())
+	saveSession(result, phoneNumber)
+	const students = applyStudentBinding(result.studentBinding)
+	debugLog('LOGIN', 'local login state saved; mappedStudents=' + students.length.toString())
+	return students
+}
+
+export async function validateSession(controller: ApiRequestController | null = null): Promise<void> {
+	await sessionRequest(controller)
+}
+
+export async function restoreLearnerProfile(controller: ApiRequestController | null = null): Promise<Student[]> {
+	debugLog('LAUNCH', 'restoring profile from real backend')
+	const result: LearnerProfileResponse = await profileRequest(controller)
+	debugLog('LAUNCH', 'profile restored; bindingStatus=' + result.studentBinding.status + ' bindingCount=' + result.studentBinding.count.toString())
+	saveProfileIdentity(result.user)
+	return applyStudentBinding(result.studentBinding)
+}
+
+export async function loginWithWechatCode(loginCode: string, controller: ApiRequestController | null = null): Promise<WechatLoginResponse> {
+	return await wechatLoginRequest(loginCode, controller)
+}
+
+export function saveWechatLogin(response: WechatLoginResponse): Student[] {
+	const user = response.user
+	const binding = response.studentBinding
+	if (response.userId == null || response.tokenType == null || response.accessToken == null || user == null || binding == null) throw new Error('微信登录响应缺少账户信息')
+	const login: LoginResponse = {
+		userId: response.userId,
+		tokenType: response.tokenType,
+		accessToken: response.accessToken,
+		expiresIn: response.expiresIn,
+		user: user,
+		roleKeys: response.roleKeys,
+		studentBinding: binding
+	}
+	saveSession(login, '')
+	return applyStudentBinding(binding)
+}
+
+export async function sendWechatBindSms(phoneNumber: string, controller: ApiRequestController | null = null): Promise<void> {
+	await sendWechatBindSmsRequest(phoneNumber, controller)
+}
+
+export async function bindWechatPhone(ticket: string, phoneNumber: string, smsCode: string, password: string = '', confirmPassword: string = '', controller: ApiRequestController | null = null): Promise<Student[]> {
+	const data: UTSJSONObject = {
+		wechatBindTicket: ticket,
+		phoneNumber: phoneNumber,
+		smsCode: smsCode
+	}
+	if (password.length > 0) {
+		data['password'] = password
+		data['confirmPassword'] = confirmPassword
+	}
+	const result = await bindWechatPhoneRequest(data, controller)
+	saveSession(result, phoneNumber)
+	return applyStudentBinding(result.studentBinding)
+}
+
+export async function listStudents(controller: ApiRequestController | null = null): Promise<Student[]> {
+	const response = await studentsRequest(controller)
+	const students = new Array<Student>()
+	for (let i = 0; i < response.length; i++) students.push(mapStudent(response[i]))
+	cacheStudents(students)
+	return students
+}
+
+export async function bindStudent(bindCode: string, controller: ApiRequestController | null = null): Promise<Student[]> {
+	const bound = await bindStudentRequest(bindCode, controller)
+	const students = await listStudents(controller)
+	selectStudent(bound.studentId.toString())
+	return students
+}
+
+export async function unbindStudentAccount(studentId: string, controller: ApiRequestController | null = null): Promise<Student[]> {
+	await unbindStudentRequest(studentId, controller)
+	return await listStudents(controller)
+}
+
+export async function logoutAccount(controller: ApiRequestController | null = null): Promise<void> {
+	try {
+		await logoutRequest(controller)
+	} finally {
+		clearSession()
+	}
+}
+
+export async function listTasks(studentId: string, controller: ApiRequestController | null = null): Promise<TaskItem[]> {
+	const response = await tasksRequest(studentId, controller)
+	const tasks = new Array<TaskItem>()
+	for (let i = 0; i < response.length; i++) tasks.push(mapTask(response[i]))
+	return tasks
+}
+
+export async function getTaskDetail(studentId: string, taskId: string, controller: ApiRequestController | null = null): Promise<TaskItem> {
+	return mapTask(await taskDetailRequest(studentId, taskId, controller))
+}
+
+export async function getNextQuestion(studentId: string, taskId: string, controller: ApiRequestController | null = null): Promise<NextReadingQuestion> {
+	const response = await nextQuestionRequest(studentId, taskId, controller)
+	return {
+		completed: response.completed,
+		question: response.question == null ? null : mapQuestion(response.question)
+	}
+}
+
+export async function submitReadingAnswer(studentId: string, taskId: string, taskQuestionId: string, requestId: string, answer: UTSJSONObject, controller: ApiRequestController | null = null): Promise<ReadingAnswerEvaluation> {
+	return mapEvaluation(await submitAnswerRequest(studentId, taskId, taskQuestionId, requestId, answer, controller))
+}
+
+export async function getReadingEvaluation(studentId: string, taskId: string, taskQuestionId: string, controller: ApiRequestController | null = null): Promise<ReadingAnswerEvaluation> {
+	return mapEvaluation(await evaluationRequest(studentId, taskId, taskQuestionId, controller))
+}
+
+export async function getTaskSummary(studentId: string, taskId: string, controller: ApiRequestController | null = null): Promise<ReadingTaskSummary> {
+	return mapSummary(await taskSummaryRequest(studentId, taskId, controller))
+}
+
+export function taskStatusLabel(status: string): string {
+	if (status == 'UPCOMING') return '待开始'
+	if (status == 'TODO') return '待完成'
+	if (status == 'IN_PROGRESS') return '进行中'
+	if (status == 'COMPLETED') return '已完成'
+	if (status == 'GENERATING') return '评价生成中'
+	if (status == 'OVERDUE') return '逾期未完成'
+	if (status == 'WITHDRAWN') return '已撤回'
+	return '状态更新中'
+}

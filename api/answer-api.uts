@@ -1,0 +1,22 @@
+import { requestData } from '@/api/http-client.uts'
+import type { ApiRequestController } from '@/api/http-client.uts'
+import type { AnswerEvaluationResponse, TaskSummaryResponse } from '@/types/api-models.uts'
+
+function questionPath(studentId: string, taskId: string, taskQuestionId: string): string {
+	return '/reading/learner/students/' + studentId + '/tasks/' + taskId + '/questions/' + taskQuestionId
+}
+
+export function submitAnswerRequest(studentId: string, taskId: string, taskQuestionId: string, requestId: string, answer: UTSJSONObject, controller: ApiRequestController | null = null): Promise<AnswerEvaluationResponse> {
+	return requestData<AnswerEvaluationResponse>({ path: questionPath(studentId, taskId, taskQuestionId) + '/answer', method: 'POST', data: {
+		requestId: requestId,
+		answer: answer
+	}, controller: controller })
+}
+
+export function evaluationRequest(studentId: string, taskId: string, taskQuestionId: string, controller: ApiRequestController | null = null): Promise<AnswerEvaluationResponse> {
+	return requestData<AnswerEvaluationResponse>({ path: questionPath(studentId, taskId, taskQuestionId) + '/evaluation', method: 'GET', controller: controller })
+}
+
+export function taskSummaryRequest(studentId: string, taskId: string, controller: ApiRequestController | null = null): Promise<TaskSummaryResponse> {
+	return requestData<TaskSummaryResponse>({ path: '/reading/learner/students/' + studentId + '/tasks/' + taskId + '/summary', method: 'GET', controller: controller })
+}

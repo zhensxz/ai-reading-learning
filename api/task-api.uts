@@ -1,0 +1,19 @@
+import { requestData } from '@/api/http-client.uts'
+import type { ApiRequestController } from '@/api/http-client.uts'
+import type { NextQuestionResponse, TaskResponse } from '@/types/api-models.uts'
+
+function studentTasksPath(studentId: string): string {
+	return '/reading/learner/students/' + studentId + '/tasks'
+}
+
+export function tasksRequest(studentId: string, controller: ApiRequestController | null = null): Promise<TaskResponse[]> {
+	return requestData<TaskResponse[]>({ path: studentTasksPath(studentId), method: 'GET', controller: controller })
+}
+
+export function taskDetailRequest(studentId: string, taskId: string, controller: ApiRequestController | null = null): Promise<TaskResponse> {
+	return requestData<TaskResponse>({ path: studentTasksPath(studentId) + '/' + taskId, method: 'GET', controller: controller })
+}
+
+export function nextQuestionRequest(studentId: string, taskId: string, controller: ApiRequestController | null = null): Promise<NextQuestionResponse> {
+	return requestData<NextQuestionResponse>({ path: studentTasksPath(studentId) + '/' + taskId + '/next-question', method: 'GET', controller: controller })
+}

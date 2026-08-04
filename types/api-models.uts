@@ -1,0 +1,144 @@
+export type ApiResponse<T> = {
+	code?: number,
+	msg?: string,
+	// 短信发送、解绑、退出登录、二级密码设置等成功响应不包含 data。
+	data?: T | null,
+	businessCode?: string
+}
+
+export type RegisterResponse = {
+	userId: number
+}
+
+export type ReadingUserResponse = {
+	userId: number,
+	displayName: string,
+	avatar: string,
+	phoneNumber: string
+}
+
+export type StudentResponse = {
+	studentId: number,
+	studentName: string,
+	studentNo: string,
+	schoolId: number,
+	classId: number
+}
+
+export type StudentBindingResponse = {
+	status: string,
+	count: number,
+	students: StudentResponse[]
+}
+
+export type LoginResponse = {
+	userId: number,
+	tokenType: string,
+	accessToken: string,
+	expiresIn: number,
+	user: ReadingUserResponse,
+	roleKeys: string[],
+	studentBinding: StudentBindingResponse
+}
+
+export type SessionResponse = {
+	userId: number,
+	issuedAtEpochMilli: number
+}
+
+export type WechatLoginResponse = {
+	status: string,
+	userId: number | null,
+	tokenType: string | null,
+	accessToken: string | null,
+	wechatBindTicket: string | null,
+	expiresIn: number,
+	user: ReadingUserResponse | null,
+	roleKeys: string[],
+	studentBinding: StudentBindingResponse | null
+}
+
+export type LearnerProfileResponse = {
+	user: ReadingUserResponse,
+	roleKeys: string[],
+	studentBinding: StudentBindingResponse
+}
+
+export type ModeVerificationResponse = {
+	verified: boolean,
+	mode: string
+}
+
+export type TaskResponse = {
+	taskId: number,
+	taskStudentId: number,
+	taskName: string,
+	// 实际联调数据可能返回 null；页面模型统一归一化为空字符串。
+	taskDescription?: string | null,
+	bookId?: number,
+	bookTitle: string,
+	chapterId?: number,
+	chapterTitle: string,
+	startTime: string,
+	deadline: string,
+	displayStatus: string,
+	questionCount: number,
+	answeredCount: number,
+	canContinue: boolean,
+	summaryStatus: string
+}
+
+export type QuestionOptionResponse = {
+	key: string,
+	text: string
+}
+
+export type QuestionResponse = {
+	taskQuestionId: number,
+	sortNo: number,
+	questionType: string,
+	difficulty: string,
+	stem: string,
+	options: QuestionOptionResponse[],
+	totalScore: number
+}
+
+export type NextQuestionResponse = {
+	completed: boolean,
+	question: QuestionResponse | null
+}
+
+export type DimensionScoreResponse = {
+	code: string,
+	score: number,
+	comment: string
+}
+
+export type AnswerEvaluationResponse = {
+	answerId: number,
+	taskQuestionId: number,
+	answerStatus: string,
+	score: number | null,
+	totalScore: number,
+	correctOptionKeys: string[] | null,
+	referenceAnswer: string | null,
+	analysis: string | null,
+	evaluation: string | null,
+	suggestion: string | null,
+	dimensionScores: DimensionScoreResponse[],
+	submittedTime: string
+}
+
+export type SubmitAnswerBody = {
+	requestId: string,
+	answer: UTSJSONObject
+}
+
+export type TaskSummaryResponse = {
+	taskStudentId: number,
+	summaryStatus: string,
+	totalScore: number | null,
+	summary: string | null,
+	strengths: string[],
+	improvements: string[]
+}

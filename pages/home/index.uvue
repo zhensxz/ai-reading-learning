@@ -1,134 +1,128 @@
 <template>
-	<scroll-view class="page" scroll-y refresher-enabled :refresher-triggered="refreshing" @refresherrefresh="refresh">
-		<view v-if="student != null">
-			<view class="hero">
-				<view class="row-between">
-					<view>
-						<text class="white-muted">当前学生</text>
-						<text class="hero-name">{{ student.name }}</text>
-						<text class="white-muted">{{ student.school }} · {{ student.grade }} {{ student.className }}</text>
+	<view class="app-page-shell tab-page-transition" :class="tabTransitionActive ? 'tab-page-transition-active' : ''" :style="tabTransitionStyle" @touchstart="handleTabTouchStart" @touchmove="handleTabTouchMove" @touchend="handleTabTouchEnd" @touchcancel="handleTabTouchCancel">
+		<StudentContextHeader title="工作台" :student="student" :show-back="false" :show-actions="true" :menu-reset-token="menuResetToken" />
+		<scroll-view class="app-page-scroll" scroll-y refresher-enabled :refresher-triggered="refreshing" @refresherrefresh="refresh" @touchstart.stop="handleTabTouchStart" @touchmove.stop="handleTabTouchMove" @touchend.stop="handleTabTouchEnd" @touchcancel.stop="handleTabTouchCancel">
+			<view class="page workbench-content">
+				<view v-if="student != null">
+					<view class="mode-strip"><text class="mode-strip-label">当前视图</text><text class="mode-pill">{{ mode == 'parent' ? '家长模式' : '学生模式' }}</text></view>
+
+					<view v-if="mode == 'parent'" class="module-panel">
+						<view class="module-header"><text class="module-title">孩子的学习概览</text></view>
+						<view class="card overview-card">
+							<text class="card-title">{{ pendingCount }} 项待完成任务</text>
+							<text class="muted overview-tip">成长统计接口尚未提供，当前仅展示真实任务进度。</text>
+							<button class="secondary-button" @click="goTasks">查看任务进度</button>
+						</view>
 					</view>
-					<text class="hero-switch" @click="uni.navigateTo({ url: '/pages/student/select' })">切换</text>
-				</view>
-				<view class="mode-pill"><text class="mode-text">{{ mode == 'parent' ? '家长模式' : '学生模式' }}</text></view>
-			</view>
 
-			<template v-if="mode == 'student'">
-				<text class="section-title">现在最需要完成</text>
-				<view v-if="focusTask != null" class="card focus-card">
-					<view class="row-between">
-						<text class="badge">{{ statusLabel(focusTask.status) }}</text>
-						<text class="muted">{{ focusTask.answeredCount }}/{{ focusTask.totalCount }} 题</text>
+					<view v-if="pendingTasks.length > 0" class="module-panel module-panel-action">
+						<view class="module-header"><text class="module-title">待完成任务</text><text class="module-note">{{ pendingTasks.length }} 项</text></view>
+						<view v-for="task in pendingTasks" :key="task.id" class="card task-card" @click="openTaskById(task.id)">
+							<view class="row-between">
+								<text class="card-title flex-1">{{ task.title }}</text>
+								<text class="badge badge-warn">{{ statusLabel(task.status) }}</text>
+							</view>
+							<text class="muted task-meta">{{ task.book }} · {{ task.chapter }}</text>
+							<text class="muted">截止 {{ task.deadline }}</text>
+						</view>
 					</view>
-					<text class="focus-title">{{ focusTask.title }}</text>
-					<text class="muted">{{ focusTask.book }} · {{ focusTask.chapter }}</text>
-					<view class="progress-track progress-gap"><view class="progress-value" :style="'width:' + focusProgress + '%'" /></view>
-					<text class="muted">截止 {{ focusTask.deadline }}</text>
-					<button class="primary-button" @click="openFocus">{{ focusTask.answeredCount > 0 ? '继续答题' : '开始任务' }}</button>
-				</view>
-				<AppStateView v-else symbol="✓" title="暂时没有待完成任务" description="完成阅读任务后，新的反馈会出现在这里。" action="查看全部任务" @action="goTasks" />
-			</template>
 
-			<template v-else>
-				<text class="section-title">孩子的学习概览</text>
-				<view class="card">
-					<view class="overview-grid">
-						<view class="overview-cell"><text class="overview-number">{{ pendingCount }}</text><text class="muted">待完成任务</text></view>
-						<view class="overview-cell overview-border"><text class="overview-number">{{ growth.completedCount }}</text><text class="muted">已完成任务</text></view>
-						<view class="overview-cell"><text class="overview-number">{{ growth.averageScore }}</text><text class="muted">近期平均表现</text></view>
+					<view class="module-panel module-panel-feedback">
+						<view class="module-header"><text class="module-title">最近反馈</text></view>
+						<view class="card feedback-card"><text class="muted">AI 整体评价已接入，可从已完成任务的详情页查看生成进度和结果。</text><button class="secondary-button" @click="goTasks">查看任务</button></view>
 					</view>
-					<view class="divider"></view>
-					<text class="card-title">三个观察维度</text>
-					<ScoreBar label="内容理解" :value="growth.contentScore" />
-					<ScoreBar label="证据使用" :value="growth.evidenceScore" />
-					<ScoreBar label="表达完整性" :value="growth.expressionScore" />
-					<text class="muted overview-tip">数据来自近期已完成任务，仅用于观察本阶段表现。</text>
-					<button class="secondary-button" @click="goTasks">查看任务进度</button>
 				</view>
-			</template>
-
-			<text class="section-title">待完成任务</text>
-			<view v-for="task in pendingTasks" :key="task.id" class="card task-card" @click="openTaskById(task.id)">
-				<view class="row-between">
-					<text class="card-title flex-1">{{ task.title }}</text>
-					<text class="badge badge-warn">{{ statusLabel(task.status) }}</text>
-				</view>
-				<text class="muted">{{ task.book }} · {{ task.chapter }}</text>
-				<text class="muted">截止 {{ task.deadline }}</text>
+				<AppStateView v-else symbol="!" title="当前学生不可用" description="学生绑定可能已发生变化，请重新选择。" action="重新选择" @action="goSelect" />
 			</view>
-
-			<text class="section-title">最近反馈</text>
-			<view v-if="recentReport != null" class="card report-card" @click="openRecentReport">
-				<view class="row-between"><text class="card-title">{{ recentReport.taskTitle }}</text><text class="score">{{ recentReport.score }}/{{ recentReport.totalScore }}</text></view>
-				<text class="body report-summary">{{ recentReport.summary }}</text>
-				<view class="feedback-line"><text class="feedback-mark good">优</text><text class="muted flex-1">{{ recentReport.strength }}</text></view>
-				<view class="feedback-line"><text class="feedback-mark improve">进</text><text class="muted flex-1">{{ recentReport.improvement }}</text></view>
-				<text class="link report-link">查看完整报告 →</text>
-			</view>
-		</view>
-		<AppStateView v-else symbol="!" title="当前学生不可用" description="学生绑定可能已发生变化，请重新选择。" action="重新选择" @action="goSelect" />
-	</scroll-view>
+		</scroll-view>
+	</view>
 </template>
 
 <script setup lang="uts">
 	import AppStateView from '@/components/app-state-view/app-state-view.uvue'
-	import ScoreBar from '@/components/score-bar/score-bar.uvue'
-	import type { GrowthSummary, Report, Student, TaskItem } from '@/types/models.uts'
-	import { getCurrentStudent, getDisplayMode, getGrowthSummary, getReport, getTasks, taskStatusLabel } from '@/api/mock-backend.uts'
+	import StudentContextHeader from '@/components/student-context-header/student-context-header.uvue'
+	import { ApiRequestController } from '@/api/http-client.uts'
+	import type { Student, TaskItem } from '@/types/models.uts'
+	import { getDisplayMode } from '@/api/mock-backend.uts'
+	import { listTasks, taskStatusLabel } from '@/services/reading-service.uts'
+	import { getCurrentStudent, getCurrentStudentId } from '@/services/student-state.uts'
+	import { apiErrorMessage, apiRecoveryAction } from '@/types/errors.uts'
+	import { getPreviousTabVisit, recordTabVisit, TabPageTransitionController, TabSwipeController } from '@/utils/tab-swipe.uts'
 
 	const student = ref<Student | null>(null)
 	const tasks = ref<TaskItem[]>([])
 	const mode = ref('student')
-	const recentReport = ref<Report | null>(null)
-	const growth = ref<GrowthSummary>({ completedCount: 0, averageScore: 0, contentScore: 0, evidenceScore: 0, expressionScore: 0 })
 	const refreshing = ref(false)
+	const menuResetToken = ref(0)
+	const loadController = new ApiRequestController()
+	let loadGeneration = 0
+	let loadedStudentId = ''
+	const tabSwipe = new TabSwipeController(0)
+	const tabTransitionStyle = ref('transform: translateX(0px); opacity: 1;')
+	const tabTransitionActive = ref(false)
+	const tabTransition = new TabPageTransitionController(0, (style: string, active: boolean) => {
+		tabTransitionStyle.value = style
+		tabTransitionActive.value = active
+	})
 
 	const pendingTasks = computed(() => tasks.value.filter((task) => task.status == 'TODO' || task.status == 'IN_PROGRESS' || task.status == 'UPCOMING'))
 	const pendingCount = computed(() => pendingTasks.value.length)
-	const focusTask = computed<TaskItem | null>(() => {
-		for (let i = 0; i < tasks.value.length; i++) {
-			if (tasks.value[i].status == 'IN_PROGRESS' || tasks.value[i].status == 'TODO') return tasks.value[i]
-		}
-		return null
-	})
-	const focusProgress = computed(() => focusTask.value == null ? 0 : Math.round(focusTask.value.answeredCount / focusTask.value.totalCount * 100))
 
 	function statusLabel(status: string): string { return taskStatusLabel(status) }
-	function load() {
+	async function load() {
+		loadGeneration += 1
+		const generation = loadGeneration
+		loadController.abortAll()
 		student.value = getCurrentStudent()
 		mode.value = getDisplayMode()
-		tasks.value = getTasks()
-		recentReport.value = getReport('task-002')
-		growth.value = getGrowthSummary()
-		refreshing.value = false
+		const studentId = getCurrentStudentId()
+		if (studentId.length == 0) { refreshing.value = false; return }
+		if (loadedStudentId != studentId) tasks.value = new Array<TaskItem>()
+		try {
+			const result = await listTasks(studentId, loadController)
+			if (generation != loadGeneration || getCurrentStudentId() != studentId) return
+			tasks.value = result
+			loadedStudentId = studentId
+		} catch (error) {
+			if (generation != loadGeneration) return
+			tasks.value = new Array<TaskItem>()
+			if (apiRecoveryAction(error as Error) == 'SELECT_STUDENT') {
+				goSelect()
+				return
+			}
+			uni.showToast({ title: apiErrorMessage(error as Error), icon: 'none' })
+		} finally {
+			if (generation == loadGeneration) refreshing.value = false
+		}
 	}
-	function refresh() { refreshing.value = true; setTimeout(() => load(), 300) }
-	function openFocus() { if (focusTask.value != null) uni.navigateTo({ url: '/pages/tasks/detail?taskId=' + focusTask.value.id }) }
+	function refresh() { refreshing.value = true; load() }
 	function openTaskById(taskId: string) { uni.navigateTo({ url: '/pages/tasks/detail?taskId=' + taskId }) }
-	function openRecentReport() { if (recentReport.value != null) uni.navigateTo({ url: '/pages/tasks/report?taskId=' + recentReport.value.taskId }) }
 	function goTasks() { uni.switchTab({ url: '/pages/tasks/index' }) }
 	function goSelect() { uni.navigateTo({ url: '/pages/student/select' }) }
-	onShow(() => load())
+	function handleTabTouchStart(event: TouchEvent) { tabSwipe.start(event) }
+	function handleTabTouchMove(event: TouchEvent) { tabTransition.begin(tabSwipe.move(event), event) }
+	function handleTabTouchEnd(event: TouchEvent) { tabTransition.begin(tabSwipe.end(event), event) }
+	function handleTabTouchCancel(event: TouchEvent) { tabTransition.begin(tabSwipe.cancel(event), event) }
+	function handleSystemBack(): boolean | null {
+		const target = getPreviousTabVisit(0)
+		if (target == null) return null
+		menuResetToken.value += 1
+		tabSwipe.reset()
+		tabTransition.beginBack(target)
+		return true
+	}
+	onBackPress((): boolean | null => handleSystemBack())
+	onShow(() => { recordTabVisit(0); tabTransition.playEnter(); menuResetToken.value += 1; load() })
+	onHide(() => { loadGeneration += 1; loadController.abortAll(); refreshing.value = false; menuResetToken.value += 1; tabSwipe.reset(); tabTransition.reset() })
 </script>
 
 <style>
-	.hero-name { margin: 4px 0; color: #ffffff; font-size: 24px; font-weight: 700; }
-	.hero-switch { padding: 7px 12px; border-radius: 18px; background-color: rgba(255,255,255,0.18); color: #ffffff; font-size: 13px; }
-	.mode-pill { align-self: flex-start; margin-top: 16px; padding: 5px 10px; border-radius: 16px; background-color: #ffffff; }
-	.mode-text { color: #2f7d4a; font-size: 12px; font-weight: 700; }
-	.focus-card { border: 1px solid #cfe1d4; }
-	.focus-title { margin-top: 14px; font-size: 20px; font-weight: 700; line-height: 28px; }
-	.progress-gap { margin: 16px 0 8px; }
+	.workbench-content { height: auto; padding-top: 14px; }
+	.mode-strip { min-height: 38px; padding: 7px 10px 7px 13px; border: 1px solid #dce8df; border-radius: 14px; background-color: #fbfdfb; flex-direction: row; align-items: center; justify-content: space-between; box-sizing: border-box; }
+	.mode-strip-label { color: #6e7d74; font-size: 12px; }
+	.mode-pill { padding: 4px 9px; border-radius: 13px; background-color: #e7f2e9; color: #2f7049; font-size: 11px; font-weight: 700; }
+	.overview-card, .feedback-card { margin-top: 10px; }
 	.task-card { border-left: 4px solid #e3a42c; }
-	.overview-number, .score { color: #2f7d4a; font-size: 22px; font-weight: 700; }
-	.overview-grid { flex-direction: row; align-items: stretch; }
-	.overview-cell { flex: 1; align-items: center; padding: 4px 5px; text-align: center; }
-	.overview-border { border-left: 1px solid #e0e9e3; border-right: 1px solid #e0e9e3; }
+	.task-meta { margin-top: 8px; }
 	.overview-tip { margin-top: 14px; }
-	.report-summary { margin-top: 12px; }
-	.feedback-line { margin-top: 12px; flex-direction: row; align-items: flex-start; }
-	.feedback-mark { width: 24px; height: 24px; margin-right: 8px; border-radius: 12px; color: #ffffff; font-size: 12px; line-height: 24px; text-align: center; }
-	.good { background-color: #39a06b; }
-	.improve { background-color: #e3a42c; }
-	.report-link { margin-top: 16px; text-align: right; }
 </style>

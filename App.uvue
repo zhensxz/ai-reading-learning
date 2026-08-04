@@ -46,6 +46,59 @@
 		background-color: #f6faf5;
 		box-sizing: border-box;
 	}
+	.app-page-shell {
+		height: 100%;
+		width: 100%;
+		background-color: #f6faf5;
+		box-sizing: border-box;
+	}
+	.app-page-scroll {
+		flex: 1;
+		height: 0;
+		box-sizing: border-box;
+	}
+	.tab-page-transition {
+		transform: translateX(0px);
+		opacity: 1;
+	}
+	.tab-page-transition-active {
+		transition-property: transform, opacity;
+		transition-duration: 160ms;
+		transition-timing-function: ease-out;
+	}
+	.module-panel {
+		margin-top: 18px;
+		padding: 14px;
+		border: 1px solid #d8e6dc;
+		border-radius: 20px;
+		background-color: #f0f6f1;
+		box-sizing: border-box;
+	}
+	.module-panel-action {
+		border-color: #cfe1d4;
+		background-color: #eef6ef;
+	}
+	.module-panel-feedback {
+		border-color: #dce7d2;
+		background-color: #f3f7ec;
+	}
+	.module-header {
+		min-height: 30px;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+	}
+	.module-title {
+		color: #173428;
+		font-size: 18px;
+		font-weight: 700;
+		line-height: 26px;
+	}
+	.module-note {
+		color: #68796f;
+		font-size: 12px;
+		line-height: 18px;
+	}
 	.page-with-action {
 		padding-bottom: 132px;
 	}

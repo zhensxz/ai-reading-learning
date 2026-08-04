@@ -1,0 +1,88 @@
+<template>
+	<view class="context-header-host" :style="'height:' + (statusBarInset + 82) + 'px'">
+	<view class="context-header" :style="'padding-top:' + statusBarInset + 'px'" @touchstart.stop @touchmove.stop @touchend.stop @touchcancel.stop>
+		<view class="context-row">
+			<view v-if="showBack" class="back-target" @click.stop="goBack"><text class="back-icon">‹</text></view>
+			<view class="school-block flex-1">
+				<text class="context-caption">当前学校</text>
+				<text class="school-name" lines="1">{{ schoolLabel }}</text>
+			</view>
+			<view class="student-block">
+				<text class="context-caption student-caption">当前学生</text>
+				<text class="student-name" lines="1">{{ studentLabel }}</text>
+			</view>
+			<view v-if="showActions" class="action-target" @click.stop="toggleMenu"><text class="action-icon">•••</text></view>
+		</view>
+		<view class="title-row"><view class="title-rail"></view><text class="header-title">{{ title }}</text></view>
+
+		<view v-if="menuOpen" class="menu-shade" @click.stop="closeMenu" @touchstart.stop @touchend.stop></view>
+		<view v-if="menuOpen" class="student-menu" :style="'top:' + (statusBarInset + 43) + 'px'" @touchstart.stop @touchend.stop>
+			<view class="menu-item" @click.stop="openStudentSelect">
+				<view class="menu-symbol"><text class="menu-symbol-text">⇄</text></view>
+				<view class="menu-copy"><text class="menu-title">切换学生</text><text class="menu-note">查看其他已绑定学生</text></view>
+			</view>
+			<view class="menu-divider"></view>
+			<view class="menu-item" @click.stop="openStudentBinding">
+				<view class="menu-symbol menu-symbol-add"><text class="menu-symbol-text">＋</text></view>
+				<view class="menu-copy"><text class="menu-title">绑定其他学生</text><text class="menu-note">使用教师提供的绑定码</text></view>
+			</view>
+		</view>
+	</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import type { Student } from '@/types/models.uts'
+	import { getStatusBarInset } from '@/utils/device.uts'
+
+	const props = defineProps<{ title: string, student: Student | null, showBack: boolean, showActions: boolean, menuResetToken: number }>()
+	const menuOpen = ref(false)
+	const statusBarInset = getStatusBarInset()
+	const schoolLabel = computed(() => {
+		const current = props.student
+		if (current == null || current.school.trim().length == 0) return '学校信息待同步'
+		return current.school.trim()
+	})
+	const studentLabel = computed(() => {
+		const current = props.student
+		if (current == null || current.name.trim().length == 0) return '未选择学生'
+		return current.name.trim()
+	})
+
+	watch(() => props.menuResetToken, () => { menuOpen.value = false })
+
+	function toggleMenu() { menuOpen.value = !menuOpen.value }
+	function closeMenu() { menuOpen.value = false }
+	function goBack() { closeMenu(); uni.navigateBack() }
+	function openStudentSelect() { closeMenu(); uni.navigateTo({ url: '/pages/student/select' }) }
+	function openStudentBinding() { closeMenu(); uni.navigateTo({ url: '/pages/binding/add' }) }
+</script>
+
+<style>
+	.context-header-host { width: 100%; flex-shrink: 0; }
+	.context-header { position: fixed; z-index: 900; left: 0; right: 0; top: 0; width: 100%; padding-left: 14px; padding-right: 14px; border-bottom: 1px solid #d8e6dc; background-color: #fbfdfb; box-sizing: border-box; overflow: visible; }
+	.context-row { height: 43px; flex-direction: row; align-items: center; }
+	.back-target { width: 38px; height: 43px; margin-left: -8px; align-items: center; justify-content: center; }
+	.back-icon { color: #1f5b45; font-size: 34px; font-weight: 400; line-height: 38px; }
+	.school-block { min-width: 0; padding-right: 10px; }
+	.student-block { width: 96px; align-items: flex-end; }
+	.context-caption { color: #7b8b82; font-size: 10px; line-height: 14px; }
+	.student-caption { text-align: right; }
+	.school-name { width: 100%; color: #3c594a; font-size: 12px; font-weight: 700; line-height: 18px; text-overflow: ellipsis; }
+	.student-name { width: 96px; color: #173428; font-size: 13px; font-weight: 700; line-height: 18px; text-align: right; text-overflow: ellipsis; }
+	.action-target { width: 44px; height: 43px; margin-right: -8px; align-items: center; justify-content: center; }
+	.action-icon { color: #1f5b45; font-size: 17px; font-weight: 700; letter-spacing: 1px; }
+	.title-row { height: 39px; flex-direction: row; align-items: center; }
+	.title-rail { width: 4px; height: 19px; margin-right: 9px; border-radius: 2px; background-color: #9bcb70; }
+	.header-title { color: #173428; font-size: 21px; font-weight: 700; line-height: 28px; }
+	.menu-shade { position: fixed; z-index: 980; left: 0; right: 0; top: 0; bottom: 0; background-color: rgba(20, 45, 34, 0.08); }
+	.student-menu { position: fixed; z-index: 1000; right: 14px; width: 244px; padding: 6px; border: 1px solid #d5e3d9; border-radius: 17px; background-color: #fbfdfb; box-shadow: 0 12px 30px rgba(23, 52, 40, 0.16); box-sizing: border-box; }
+	.menu-item { min-height: 56px; padding: 8px 9px; flex-direction: row; align-items: center; border-radius: 12px; box-sizing: border-box; }
+	.menu-symbol { width: 34px; height: 34px; margin-right: 10px; border-radius: 11px; background-color: #e7f2e9; align-items: center; justify-content: center; }
+	.menu-symbol-add { background-color: #f0f5df; }
+	.menu-symbol-text { color: #1f5b45; font-size: 17px; font-weight: 700; }
+	.menu-copy { flex: 1; min-width: 0; }
+	.menu-title { color: #173428; font-size: 14px; font-weight: 700; line-height: 20px; }
+	.menu-note { color: #718177; font-size: 11px; line-height: 17px; }
+	.menu-divider { height: 1px; margin: 0 8px; background-color: #e3ebe5; }
+</style>

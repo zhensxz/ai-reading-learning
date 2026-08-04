@@ -1,6 +1,7 @@
 <template>
 	<scroll-view class="page" scroll-y>
-		<template v-if="report != null && task != null">
+		<AppStateView v-if="!mockMode" symbol="…" title="报告暂未开放" description="后端尚未提供总体报告和逐题历史查询接口，当前不展示演示数据。" action="返回任务列表" @action="goTasks" />
+		<template v-else-if="report != null && task != null">
 			<view class="hero report-hero">
 				<text class="white-muted">{{ mode == 'parent' ? '孩子的任务报告' : '本次阅读报告' }}</text>
 				<text class="report-title">{{ report.taskTitle }}</text>
@@ -72,6 +73,7 @@
 	import AppStateView from '@/components/app-state-view/app-state-view.uvue'
 	import type { AnswerRecord, Question, Report, TaskItem } from '@/types/models.uts'
 	import { getAnswer, getDisplayMode, getQuestions, getReport, getTask } from '@/api/mock-backend.uts'
+	import { USE_MOCK_API } from '@/config/runtime.uts'
 	const taskId = ref('')
 	const task = ref<TaskItem | null>(null)
 	const report = ref<Report | null>(null)
@@ -79,8 +81,10 @@
 	const mode = ref('student')
 	const expandedId = ref('')
 	const showTeacher = ref(true)
+	const mockMode = USE_MOCK_API
 	const reportSource = computed(() => hasTeacherEvaluation() ? '教师评价优先' : (report.value == null ? '' : report.value.source))
 	function load() {
+		if (!mockMode) return
 		task.value = getTask(taskId.value)
 		report.value = getReport(taskId.value)
 		questions.value = getQuestions(taskId.value)

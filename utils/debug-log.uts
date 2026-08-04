@@ -1,0 +1,16 @@
+import { ENABLE_DEBUG_LOGS } from '@/config/runtime.uts'
+
+export function debugLog(scope: string, message: string) {
+	if (!ENABLE_DEBUG_LOGS) return
+	console.log('[AIReading][' + scope + '] ' + message)
+}
+
+export function debugError(scope: string, message: string) {
+	if (!ENABLE_DEBUG_LOGS) return
+	console.log('[AIReading][' + scope + '][ERROR] ' + message)
+}
+
+export function maskPhoneForLog(phone: string): string {
+	if (phone.length != 11) return 'invalid(length=' + phone.length.toString() + ')'
+	return phone.substring(0, 3) + '****' + phone.substring(7)
+}

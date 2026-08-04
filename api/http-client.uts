@@ -1,0 +1,150 @@
+import { API_BASE_URL, API_TIMEOUT_MS } from '@/config/runtime.uts'
+import type { ApiResponse } from '@/types/api-models.uts'
+import { ReadingApiError } from '@/types/errors.uts'
+import { unwrapApiResponse } from '@/api/response-handler.uts'
+import { getAccessToken, handleAuthenticationExpired } from '@/services/session-service.uts'
+import { debugError, debugLog } from '@/utils/debug-log.uts'
+
+export type ApiMethod = 'GET' | 'POST' | 'PUT' | 'DELETE'
+
+export type ApiRequestOptions = {
+	path: string,
+	method: ApiMethod,
+	data?: UTSJSONObject | null,
+	authenticated?: boolean,
+	timeoutMs?: number,
+	controller?: ApiRequestController | null
+}
+
+let requestSequence = 0
+
+/**
+ * 页面级请求控制器。旧调用可以不传；需要处理页面隐藏、卸载或 latest-wins
+ * 的页面可复用同一个控制器，并在新请求前或离开页面时中止旧任务。
+ */
+export class ApiRequestController {
+	tasks: RequestTask[]
+
+	constructor() {
+		this.tasks = new Array<RequestTask>()
+	}
+
+	track(task: RequestTask) {
+		this.tasks.push(task)
+	}
+
+	release(task: RequestTask) {
+		const index = this.tasks.indexOf(task)
+		if (index >= 0) this.tasks.splice(index, 1)
+	}
+
+	abortAll() {
+		const pending = this.tasks.slice()
+		this.tasks = new Array<RequestTask>()
+		for (let i = 0; i < pending.length; i++) pending[i].abort()
+	}
+}
+
+function normalizeBaseUrl(): string {
+	if (API_BASE_URL.endsWith('/')) return API_BASE_URL.substring(0, API_BASE_URL.length - 1)
+	return API_BASE_URL
+}
+
+function isTimeoutFailure(message: string): boolean {
+	const normalized = message.toLowerCase()
+	return normalized.indexOf('timeout') >= 0
+		|| normalized.indexOf('time out') >= 0
+		|| normalized.indexOf('timed out') >= 0
+		|| message.indexOf('超时') >= 0
+}
+
+function executeRequest<T>(options: ApiRequestOptions, dataRequired: boolean): Promise<T | null> {
+	return new Promise<T | null>((resolve, reject) => {
+		requestSequence += 1
+		const requestId = requestSequence
+		const startedAt = Date.now()
+		const authenticated = options.authenticated ?? true
+		const timeoutMs = options.timeoutMs ?? API_TIMEOUT_MS
+		const controller = options.controller ?? null
+		const token = getAccessToken()
+		debugLog('HTTP', '#' + requestId.toString() + ' -> ' + options.method + ' ' + options.path + ' authenticated=' + authenticated.toString() + ' token=' + (token.length > 0 ? 'present' : 'absent') + ' timeoutMs=' + timeoutMs.toString())
+
+		if (authenticated && token.length == 0) {
+			debugError('HTTP', '#' + requestId.toString() + ' blocked: authenticated request has no local token')
+			handleAuthenticationExpired()
+			reject(new ReadingApiError('AUTH', '登录状态无效或已过期', 'READING_AUTHENTICATION_REQUIRED', 401, false, 'LOGIN'))
+			return
+		}
+
+		const headers: UTSJSONObject = authenticated
+			? { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }
+			: { 'Content-Type': 'application/json' }
+		let completed = false
+		let requestTask: RequestTask | null = null
+		function releaseRequestTask() {
+			const currentTask = requestTask
+			if (controller != null && currentTask != null) controller.release(currentTask)
+		}
+		// 原生请求层极端情况下可能不触发回调，看门狗确保调用方能够恢复页面状态。
+		const watchdogTimer = setTimeout(() => {
+			if (completed) return
+			completed = true
+			releaseRequestTask()
+			const currentTask = requestTask
+			if (currentTask != null) currentTask.abort()
+			debugError('HTTP', '#' + requestId.toString() + ' watchdog timeout after ' + (Date.now() - startedAt).toString() + 'ms path=' + options.path)
+			reject(new ReadingApiError('TIMEOUT', '请求超时，请稍后重试', '', 0, true, 'RETRY_LATER'))
+		}, timeoutMs + 1000)
+
+		requestTask = uni.request<ApiResponse<T>>({
+			url: normalizeBaseUrl() + options.path,
+			method: options.method,
+			header: headers,
+			data: options.data ?? {},
+			timeout: timeoutMs,
+			success: (response) => {
+				if (completed) return
+				completed = true
+				clearTimeout(watchdogTimer)
+				releaseRequestTask()
+				const body = response.data as ApiResponse<T> | null
+				const responseCode = body == null ? 'null' : (body.code == null ? 'missing' : body.code.toString())
+				const responseBusinessCode = body == null ? '' : (body.businessCode ?? '')
+				debugLog('HTTP', '#' + requestId.toString() + ' <- status=' + response.statusCode.toString() + ' code=' + responseCode + ' businessCode=' + (responseBusinessCode.length > 0 ? responseBusinessCode : '-') + ' elapsedMs=' + (Date.now() - startedAt).toString() + ' path=' + options.path)
+				try {
+					resolve(unwrapApiResponse<T>(body, response.statusCode, dataRequired))
+				} catch (error) {
+					const apiError = error as ReadingApiError
+					// 只有受保护接口的鉴权失效才触发全局清理；公开登录接口的异常不应重启页面。
+					if (authenticated && apiError.action == 'LOGIN') {
+						// 迟到的旧 Token 请求不能清除用户刚刚建立的新会话。
+						if (token.length > 0 && getAccessToken() == token) handleAuthenticationExpired()
+						else debugLog('SESSION', 'ignored authentication failure from a stale request token')
+					}
+					reject(apiError)
+				}
+			},
+			fail: (failure) => {
+				if (completed) return
+				completed = true
+				clearTimeout(watchdogTimer)
+				releaseRequestTask()
+				const message = failure.errMsg == null ? '网络请求失败，请检查网络连接' : failure.errMsg
+				const timeout = isTimeoutFailure(message)
+				debugError('HTTP', '#' + requestId.toString() + ' native failure elapsedMs=' + (Date.now() - startedAt).toString() + ' path=' + options.path + ' errMsg=' + message)
+				reject(new ReadingApiError(timeout ? 'TIMEOUT' : 'NETWORK', timeout ? '请求超时，请稍后重试' : '网络请求失败，请检查网络连接', '', 0, true, 'RETRY_LATER'))
+			}
+		})
+		// 少数平台可能在 uni.request 返回 RequestTask 前同步触发失败回调。
+		// 此时请求已经结束，不应再把已完成任务残留在页面控制器中。
+		if (!completed && controller != null && requestTask != null) controller.track(requestTask as RequestTask)
+	})
+}
+
+export async function requestData<T>(options: ApiRequestOptions): Promise<T> {
+	return await executeRequest<T>(options, true) as T
+}
+
+export async function requestEmpty(options: ApiRequestOptions): Promise<void> {
+	await executeRequest<UTSJSONObject>(options, false)
+}

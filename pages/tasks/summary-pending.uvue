@@ -1,6 +1,7 @@
 <template>
 	<view class="summary-page">
-		<scroll-view v-if="task != null" class="summary-scroll" scroll-y>
+		<AppStateView v-if="!mockMode" symbol="…" title="总体报告暂未开放" description="答案状态以真实逐题接口为准；后端尚未提供总体报告查询接口。" action="返回任务列表" @action="goTasks" />
+		<scroll-view v-else-if="task != null" class="summary-scroll" scroll-y>
 			<view class="summary-content">
 				<view class="completion-pill">
 					<text class="completion-pill-copy">✓ {{ answeredText }} 道回答已安全保存</text>
@@ -39,8 +40,8 @@
 
 		<AppStateView v-else symbol="!" title="任务状态暂不可用" description="回答数据不会因此丢失，请返回任务列表刷新。" action="返回任务列表" @action="goTasks" />
 
-		<view v-if="task != null" class="summary-actions">
-			<button class="home-button" @click="goHome">返回首页</button>
+		<view v-if="mockMode && task != null" class="summary-actions">
+			<button class="home-button" @click="goHome">返回工作台</button>
 			<text class="later-link" @click="goTasks">稍后从任务列表查看</text>
 			<view :style="'height:' + safeBottom + 'px'"></view>
 		</view>
@@ -52,10 +53,12 @@
 	import type { TaskItem } from '@/types/models.uts'
 	import { getReport, getTask } from '@/api/mock-backend.uts'
 	import { getSafeBottomInset } from '@/utils/device.uts'
+	import { USE_MOCK_API } from '@/config/runtime.uts'
 
 	const taskId = ref('')
 	const task = ref<TaskItem | null>(null)
 	const failed = ref(false)
+	const mockMode = USE_MOCK_API
 	const safeBottom = getSafeBottomInset()
 	let timer = 0
 
@@ -79,6 +82,7 @@
 	function goTasks() { uni.switchTab({ url: '/pages/tasks/index' }) }
 
 	onLoad((options) => {
+		if (!mockMode) return
 		taskId.value = options['taskId'] ?? ''
 		task.value = getTask(taskId.value)
 		startPolling()

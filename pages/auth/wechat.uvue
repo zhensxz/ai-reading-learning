@@ -7,7 +7,7 @@
 			<view class="status-dot" :class="failed ? 'status-dot-error' : ''"></view>
 			<view class="flex-1">
 				<text class="card-title">{{ failed ? '暂时无法完成登录' : '正在确认账户' }}</text>
-				<text class="muted">{{ failed ? '请检查网络后重新尝试，或改用手机号登录。' : '请稍候，不需要重复操作。' }}</text>
+				<text class="muted">{{ failed ? errorMessage : '请稍候，不需要重复操作。' }}</text>
 			</view>
 		</view>
 		<button v-if="failed" class="primary-button" @click="begin">重新尝试</button>
@@ -16,21 +16,69 @@
 </template>
 
 <script setup lang="uts">
+	import { ApiRequestController } from '@/api/http-client.uts'
+	import { loginWithWechatCode, saveWechatLogin } from '@/services/reading-service.uts'
+	import { apiErrorMessage } from '@/types/errors.uts'
+	import { goStudentEntry } from '@/utils/navigation.uts'
 	const failed = ref(false)
-	let timer = 0
+	const running = ref(false)
+	const errorMessage = ref('请检查网络后重新尝试，或改用手机号登录。')
+	const loginController = new ApiRequestController()
+	let loginGeneration = 0
 
 	function begin() {
+		if (running.value) return
+		loginGeneration += 1
+		const generation = loginGeneration
+		loginController.abortAll()
+		running.value = true
 		failed.value = false
-		if (timer != 0) clearTimeout(timer)
-		timer = setTimeout(() => {
-			timer = 0
-			uni.redirectTo({ url: '/pages/auth/wechat/bind-phone?ticket=mock-wechat-ticket' })
-		}, 800)
+		uni.login({
+			provider: 'weixin',
+			success: async (loginResult) => {
+				try {
+					if (generation != loginGeneration) return
+					const loginCode = loginResult.code ?? ''
+					if (loginCode.length == 0) throw new Error('微信未返回临时登录凭证')
+					const result = await loginWithWechatCode(loginCode, loginController)
+					if (generation != loginGeneration) return
+					if (result.status == 'AUTHENTICATED') {
+						const students = saveWechatLogin(result)
+						goStudentEntry(students.length)
+						return
+					}
+					const bindTicket = result.wechatBindTicket
+					if (result.status == 'PHONE_BIND_REQUIRED' && bindTicket != null) {
+						uni.redirectTo({ url: '/pages/auth/wechat/bind-phone?ticket=' + encodeURIComponent(bindTicket) })
+						return
+					}
+					throw new Error('微信登录返回了未知状态')
+				} catch (error) {
+					if (generation != loginGeneration) return
+					errorMessage.value = apiErrorMessage(error as Error)
+					failed.value = true
+				} finally {
+					if (generation == loginGeneration) running.value = false
+				}
+			},
+			fail: () => {
+				if (generation != loginGeneration) return
+				errorMessage.value = '未能获取微信临时登录凭证，请重新尝试或改用手机号登录。'
+				failed.value = true
+				running.value = false
+			}
+		})
 	}
 
-	function goPhoneLogin() { uni.reLaunch({ url: '/pages/auth/login' }) }
+	function goPhoneLogin() {
+		loginGeneration += 1
+		loginController.abortAll()
+		running.value = false
+		uni.reLaunch({ url: '/pages/auth/login' })
+	}
 	onMounted(() => begin())
-	onUnmounted(() => { if (timer != 0) clearTimeout(timer) })
+	onHide(() => { loginGeneration += 1; loginController.abortAll(); running.value = false })
+	onUnmounted(() => { loginGeneration += 1; loginController.abortAll(); running.value = false })
 </script>
 
 <style>

@@ -395,11 +395,11 @@ export function setDisplayMode(mode: string) {
 
 export function hasSecondaryPassword(): boolean {
 	const password = uni.getStorageSync(userKey(SECONDARY_PASSWORD_KEY)) as string
-	return password != null && /^\d{4,8}$/.test(password)
+	return password != null && /^\d{4,12}$/.test(password)
 }
 
 export function setSecondaryPassword(password: string): boolean {
-	if (!/^\d{4,8}$/.test(password)) return false
+	if (!/^\d{4,12}$/.test(password)) return false
 	uni.setStorageSync(userKey(SECONDARY_PASSWORD_KEY), password)
 	return true
 }

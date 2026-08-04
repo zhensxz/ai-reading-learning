@@ -1,64 +1,119 @@
 <template>
-	<scroll-view class="page" scroll-y>
-		<text class="title">学生绑定管理</text>
-		<text class="muted">解除绑定不会删除学生任务和历史数据，也不会影响其他已绑定账户。</text>
-		<view v-for="student in students" :key="student.id" class="card student-item">
-			<view class="row">
-				<view class="student-avatar"><text class="student-letter">{{ student.name.substring(0, 1) }}</text></view>
-				<view class="flex-1"><text class="card-title">{{ student.name }}</text><text class="muted">{{ student.school }}</text><text class="muted">{{ student.grade }} · {{ student.className }}</text></view>
-				<text v-if="student.id == currentId" class="badge">当前</text>
+	<view class="app-page-shell">
+		<StudentContextHeader title="学生绑定管理" :student="currentStudent" :show-back="true" :show-actions="false" :menu-reset-token="0" />
+		<scroll-view class="app-page-scroll" scroll-y>
+			<view class="page subpage-content">
+				<text class="muted">解除绑定不会删除学生任务和历史数据，也不会影响其他已绑定账户。</text>
+				<view class="module-panel student-panel">
+					<view class="module-header"><text class="module-title">已绑定学生</text><text class="module-note">{{ students.length }} 名</text></view>
+					<view v-for="student in students" :key="student.id" class="card student-item">
+						<view class="row">
+							<view class="student-avatar"><text class="student-letter">{{ student.name.substring(0, 1) }}</text></view>
+							<view class="flex-1"><text class="card-title">{{ student.name }}</text><text v-if="student.school.length > 0" class="muted">{{ student.school }}</text><text v-if="student.grade.length > 0 || student.className.length > 0" class="muted">{{ student.grade }} {{ student.className }}</text><text v-if="student.studentNo.length > 0" class="muted">学号 {{ student.studentNo }}</text></view>
+							<text v-if="student.id == currentId" class="badge">当前</text>
+						</view>
+						<view class="row student-actions">
+							<button v-if="student.id != currentId" class="mini-button" @click="choose(student.id)">切换</button>
+							<button class="mini-button danger-mini" :disabled="unbindingId.length > 0" @click="confirmUnbind(student.id, student.name)">{{ unbindingId == student.id ? '解除中…' : '解除绑定' }}</button>
+						</view>
+					</view>
+				</view>
+				<button class="secondary-button" @click="uni.navigateTo({ url: '/pages/binding/add' })">绑定其他学生</button>
 			</view>
-			<view class="row student-actions">
-				<button v-if="student.id != currentId" class="mini-button" @click="choose(student.id)">切换</button>
-				<button class="mini-button danger-mini" @click="prepareUnbind(student.id, student.name)">解除绑定</button>
-			</view>
-		</view>
-		<button class="secondary-button" @click="uni.navigateTo({ url: '/pages/binding/add' })">绑定其他学生</button>
-
-		<view v-if="pendingUnbindId.length > 0" class="card verify-card">
-			<text class="card-title">确认解除 {{ pendingName }}？</text>
-			<text class="muted">请输入已设置的二级密码完成身份验证。</text>
-			<input v-model="secondaryPassword" class="input" password type="number" maxlength="8" placeholder="二级密码" />
-			<button class="danger-button" @click="confirmUnbind">验证并解除绑定</button>
-			<button class="secondary-button" @click="cancelUnbind">取消</button>
-		</view>
-	</scroll-view>
+		</scroll-view>
+	</view>
 </template>
 
 <script setup lang="uts">
+	import StudentContextHeader from '@/components/student-context-header/student-context-header.uvue'
+	import { ApiRequestController } from '@/api/http-client.uts'
 	import type { Student } from '@/types/models.uts'
-	import { getCurrentStudentId, getStudents, hasSecondaryPassword, selectStudent, unbindStudent, verifySecondaryPassword } from '@/api/mock-backend.uts'
+	import { listStudents, unbindStudentAccount } from '@/services/reading-service.uts'
+	import { getCurrentStudent, getCurrentStudentId, selectStudent } from '@/services/student-state.uts'
+	import { apiErrorMessage } from '@/types/errors.uts'
 	const students = ref<Student[]>([])
+	const currentStudent = ref<Student | null>(null)
 	const currentId = ref('')
-	const pendingUnbindId = ref('')
-	const pendingName = ref('')
-	const secondaryPassword = ref('')
-	function load() { students.value = getStudents(); currentId.value = getCurrentStudentId() }
-	function choose(studentId: string) { if (selectStudent(studentId)) { load(); uni.showToast({ title: '已切换学生', icon: 'success' }) } }
-	function prepareUnbind(studentId: string, name: string) {
-		if (!hasSecondaryPassword()) {
-			uni.showModal({ title: '请先设置二级密码', content: '二级密码用于验证家长身份并保护学生绑定。', confirmText: '去设置', success: (result) => { if (result.confirm) uni.navigateTo({ url: '/pages/profile/security' }) } })
-			return
+	const unbindingId = ref('')
+	const loadController = new ApiRequestController()
+	const mutationController = new ApiRequestController()
+	let loadGeneration = 0
+	let mutationGeneration = 0
+	async function load() {
+		if (unbindingId.value.length > 0) return
+		loadGeneration += 1
+		const generation = loadGeneration
+		loadController.abortAll()
+		currentStudent.value = getCurrentStudent()
+		try {
+			const result = await listStudents(loadController)
+			if (generation != loadGeneration) return
+			students.value = result
+			currentId.value = getCurrentStudentId()
+			currentStudent.value = getCurrentStudent()
+		} catch (error) {
+			if (generation != loadGeneration) return
+			uni.showToast({ title: apiErrorMessage(error as Error), icon: 'none' })
 		}
-		pendingUnbindId.value = studentId; pendingName.value = name; secondaryPassword.value = ''
 	}
-	function cancelUnbind() { pendingUnbindId.value = ''; pendingName.value = ''; secondaryPassword.value = '' }
-	function confirmUnbind() {
-		if (!verifySecondaryPassword(secondaryPassword.value)) { uni.showToast({ title: '二级密码不正确', icon: 'none' }); return }
-		if (!unbindStudent(pendingUnbindId.value)) { uni.showToast({ title: '解除绑定失败', icon: 'none' }); return }
-		cancelUnbind(); load()
-		if (students.value.length == 0) uni.reLaunch({ url: '/pages/binding/empty' })
-		else uni.showToast({ title: '已解除绑定', icon: 'success' })
+	function choose(studentId: string) { if (selectStudent(studentId)) { currentStudent.value = getCurrentStudent(); load(); uni.showToast({ title: '已切换学生', icon: 'success' }) } }
+	function confirmUnbind(studentId: string, name: string) {
+		uni.showModal({
+			title: '确认解除 ' + name + '？',
+			content: '解除后当前账号将不能继续访问该学生；重新绑定需要教师生成新的绑定码。历史数据不会被删除。',
+			confirmText: '确认解除',
+			confirmColor: '#c23b3b',
+			success: async (result) => {
+				if (!result.confirm || unbindingId.value.length > 0) return
+				loadGeneration += 1
+				loadController.abortAll()
+				mutationGeneration += 1
+				const generation = mutationGeneration
+				mutationController.abortAll()
+				unbindingId.value = studentId
+				try {
+					const remaining = await unbindStudentAccount(studentId, mutationController)
+					if (generation != mutationGeneration) return
+					students.value = remaining
+					if (students.value.length == 0) {
+						uni.reLaunch({ url: '/pages/binding/empty' })
+						return
+					}
+					if (getCurrentStudentId().length == 0) selectStudent(students.value[0].id)
+					currentId.value = getCurrentStudentId()
+					currentStudent.value = getCurrentStudent()
+					uni.showToast({ title: '已解除绑定', icon: 'success' })
+				} catch (error) {
+					if (generation != mutationGeneration) return
+					uni.showToast({ title: apiErrorMessage(error as Error), icon: 'none' })
+				} finally { if (generation == mutationGeneration) unbindingId.value = '' }
+			}
+		})
 	}
-	onShow(() => load())
+	onShow(() => { load() })
+	onHide(() => {
+		loadGeneration += 1
+		mutationGeneration += 1
+		loadController.abortAll()
+		mutationController.abortAll()
+		unbindingId.value = ''
+	})
+	onUnload(() => {
+		loadGeneration += 1
+		mutationGeneration += 1
+		loadController.abortAll()
+		mutationController.abortAll()
+		unbindingId.value = ''
+	})
 </script>
 
 <style>
+	.subpage-content { height: auto; padding-top: 16px; }
+	.student-panel { margin-top: 16px; }
 	.student-item { padding-bottom: 13px; }
 	.student-avatar { width: 48px; height: 48px; margin-right: 12px; border-radius: 24px; background-color: #e9f6ed; align-items: center; justify-content: center; }
 	.student-letter { color: #2f7d4a; font-size: 18px; font-weight: 700; }
 	.student-actions { margin-top: 14px; justify-content: flex-end; }
 	.mini-button { height: 36px; margin: 0 0 0 10px; padding: 0 16px; border-radius: 10px; background-color: #e9f6ed; color: #2f7d4a; font-size: 13px; line-height: 36px; }
 	.danger-mini { background-color: #fff0f0; color: #c23b3b; }
-	.verify-card { background-color: #fff7e8; }
 </style>

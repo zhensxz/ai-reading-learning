@@ -5,11 +5,14 @@ export type Student = {
 	grade: string,
 	className: string,
 	studentNo: string,
+	schoolId?: string,
+	classId?: string,
 	pendingCount: number
 }
 
 export type TaskItem = {
 	id: string,
+	taskStudentId?: string,
 	title: string,
 	book: string,
 	chapter: string,
@@ -20,7 +23,62 @@ export type TaskItem = {
 	status: string,
 	answeredCount: number,
 	totalCount: number,
+	totalScore: number,
+	canContinue?: boolean,
+	summaryStatus?: string
+}
+
+export type ReadingQuestionOption = {
+	key: string,
+	text: string
+}
+
+export type ReadingQuestion = {
+	id: string,
+	sortNo: number,
+	type: string,
+	typeLabel: string,
+	difficulty: string,
+	prompt: string,
+	options: ReadingQuestionOption[],
 	totalScore: number
+}
+
+export type NextReadingQuestion = {
+	completed: boolean,
+	question: ReadingQuestion | null
+}
+
+export type ReadingDimensionScore = {
+	code: string,
+	name: string,
+	score: number,
+	maxScore: number,
+	comment: string
+}
+
+export type ReadingAnswerEvaluation = {
+	answerId: string,
+	taskQuestionId: string,
+	answerStatus: string,
+	score: number | null,
+	totalScore: number,
+	correctOptionKeys: string[] | null,
+	referenceAnswer: string | null,
+	analysis: string | null,
+	evaluation: string | null,
+	suggestion: string | null,
+	dimensionScores: ReadingDimensionScore[],
+	submittedTime: string
+}
+
+export type ReadingTaskSummary = {
+	taskStudentId: string,
+	summaryStatus: string,
+	totalScore: number | null,
+	summary: string | null,
+	strengths: string[],
+	improvements: string[]
 }
 
 export type Question = {

@@ -1,0 +1,110 @@
+<template>
+	<view class="app-page-shell">
+		<StudentContextHeader title="任务报告" :student="student" :show-back="true" :show-actions="false" :menu-reset-token="0" />
+		<scroll-view class="app-page-scroll" scroll-y>
+		<view class="page report-content">
+		<view v-if="loading" class="card"><text class="muted">正在读取整体评价…</text></view>
+		<AppStateView v-else-if="loadError.length > 0" symbol="!" title="整体评价暂不可用" :description="loadError" action="重新加载" @action="load" />
+		<template v-else-if="task != null && report != null && report.summaryStatus == 'COMPLETED'">
+			<view class="hero report-hero">
+				<text class="white-muted">本次阅读整体评价</text>
+				<text class="report-title">{{ task.title }}</text>
+				<view class="score-block"><text class="white-muted">任务总得分</text><text class="total-score">{{ scoreText }}</text></view>
+			</view>
+
+			<view class="card"><text class="card-title">总体评价</text><text class="body report-copy">{{ summaryText }}</text></view>
+
+			<view class="card strength-card">
+				<text class="feedback-heading">本次表现较好</text>
+				<text v-if="report.strengths.length == 0" class="muted">后端暂未返回具体内容。</text>
+				<view v-for="(item, index) in report.strengths" :key="'strength-' + index" class="feedback-line">
+					<text class="feedback-mark good">✓</text><text class="body flex-1">{{ item }}</text>
+				</view>
+			</view>
+
+			<view class="card improve-card">
+				<text class="feedback-heading">可以继续改进</text>
+				<text v-if="report.improvements.length == 0" class="muted">后端暂未返回具体内容。</text>
+				<view v-for="(item, index) in report.improvements" :key="'improvement-' + index" class="feedback-line">
+					<text class="feedback-mark improve">{{ index + 1 }}</text><text class="body flex-1">{{ item }}</text>
+				</view>
+			</view>
+
+			<view class="source-note"><text class="muted">本页仅展示学生端 v1 接口返回的整体评价，不包含逐题历史、教师评价或模型内部信息。</text></view>
+		</template>
+		<AppStateView v-else symbol="…" title="整体评价尚未完成" description="后台仍在准备或生成整体评价，可返回状态页继续查询。" action="查看生成状态" @action="goSummary" />
+		</view>
+		</scroll-view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import AppStateView from '@/components/app-state-view/app-state-view.uvue'
+	import StudentContextHeader from '@/components/student-context-header/student-context-header.uvue'
+	import { ApiRequestController } from '@/api/http-client.uts'
+	import type { ReadingTaskSummary, Student, TaskItem } from '@/types/models.uts'
+	import { getTaskDetail, getTaskSummary } from '@/services/reading-service.uts'
+	import { getCurrentStudent, getCurrentStudentId } from '@/services/student-state.uts'
+	import { apiErrorMessage } from '@/types/errors.uts'
+
+	const taskId = ref('')
+	const student = ref<Student | null>(null)
+	const task = ref<TaskItem | null>(null)
+	const report = ref<ReadingTaskSummary | null>(null)
+	const loading = ref(false)
+	const loadError = ref('')
+	const loadController = new ApiRequestController()
+	let loadGeneration = 0
+	const scoreText = computed(() => report.value == null || report.value.totalScore == null ? '--' : report.value.totalScore.toString())
+	const summaryText = computed(() => {
+		const value = report.value == null ? null : report.value.summary
+		if (value == null || value.length == 0) return '后端暂未返回总体评价文字。'
+		return value
+	})
+
+	async function load() {
+		loadGeneration += 1
+		const generation = loadGeneration
+		loadController.abortAll()
+		student.value = getCurrentStudent()
+		const studentId = getCurrentStudentId()
+		const requestedTaskId = taskId.value
+		if (studentId.length == 0 || requestedTaskId.length == 0) { loadError.value = '学生或任务信息不完整'; return }
+		loading.value = true
+		loadError.value = ''
+		try {
+			const taskResult = await getTaskDetail(studentId, requestedTaskId, loadController)
+			if (generation != loadGeneration || getCurrentStudentId() != studentId || taskId.value != requestedTaskId) return
+			const reportResult = await getTaskSummary(studentId, requestedTaskId, loadController)
+			if (generation != loadGeneration || getCurrentStudentId() != studentId || taskId.value != requestedTaskId) return
+			task.value = taskResult
+			report.value = reportResult
+		} catch (error) {
+			if (generation != loadGeneration) return
+			loadError.value = apiErrorMessage(error as Error)
+		} finally {
+			if (generation == loadGeneration) loading.value = false
+		}
+	}
+	function goSummary() { uni.redirectTo({ url: '/pages/tasks/summary-real?taskId=' + taskId.value }) }
+	onLoad((options) => { taskId.value = options['taskId'] ?? ''; load() })
+	onHide(() => { loadGeneration += 1; loadController.abortAll(); loading.value = false })
+	onUnload(() => { loadGeneration += 1; loadController.abortAll(); loading.value = false })
+</script>
+
+<style>
+	.report-content { height: auto; padding-top: 18px; }
+	.report-hero { margin-bottom: 14px; }
+	.report-title { margin: 7px 0 18px; color: #ffffff; font-size: 23px; font-weight: 700; line-height: 31px; }
+	.score-block { align-self: flex-start; }
+	.total-score { margin-top: 3px; color: #ffffff; font-size: 34px; font-weight: 700; }
+	.report-copy { margin-top: 10px; }
+	.feedback-heading { margin-bottom: 8px; font-size: 16px; font-weight: 700; }
+	.strength-card { border-left: 4px solid #39a06b; }
+	.improve-card { border-left: 4px solid #e3a42c; }
+	.feedback-line { margin-top: 10px; flex-direction: row; align-items: flex-start; }
+	.feedback-mark { width: 24px; height: 24px; margin-right: 8px; border-radius: 12px; color: #ffffff; font-size: 12px; line-height: 24px; text-align: center; }
+	.good { background-color: #39a06b; }
+	.improve { background-color: #e3a42c; }
+	.source-note { margin-top: 18px; padding: 14px; border-radius: 15px; background-color: #edf6ef; }
+</style>

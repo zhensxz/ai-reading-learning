@@ -1,0 +1,17 @@
+import { requestData, requestEmpty } from '@/api/http-client.uts'
+import type { ApiRequestController } from '@/api/http-client.uts'
+import type { StudentResponse } from '@/types/api-models.uts'
+
+export function studentsRequest(controller: ApiRequestController | null = null): Promise<StudentResponse[]> {
+	return requestData<StudentResponse[]>({ path: '/reading/learner/students', method: 'GET', controller: controller })
+}
+
+export function bindStudentRequest(bindCode: string, controller: ApiRequestController | null = null): Promise<StudentResponse> {
+	return requestData<StudentResponse>({ path: '/reading/learner/student-bindings', method: 'POST', data: {
+		bindCode: bindCode
+	}, controller: controller })
+}
+
+export function unbindStudentRequest(studentId: string, controller: ApiRequestController | null = null): Promise<void> {
+	return requestEmpty({ path: '/reading/learner/student-bindings/' + studentId, method: 'DELETE', controller: controller })
+}
