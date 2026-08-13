@@ -13,7 +13,7 @@ function mapStudent(dto: StudentResponse): Student {
 	return {
 		id: dto.studentId.toString(),
 		name: dto.studentName,
-		// v1 学生摘要只提供学校和班级 ID，不提供名称；展示真实编号，避免误报“未同步”。
+		// 学生摘要只提供学校和班级 ID，不提供名称；展示真实编号，避免误报“未同步”。
 		school: dto.schoolId > 0 ? '学校编号 ' + dto.schoolId.toString() : '',
 		grade: '',
 		className: dto.classId > 0 ? '班级编号 ' + dto.classId.toString() : '',
@@ -38,20 +38,6 @@ function mapTaskStatus(displayStatus: string, summaryStatus: string): string {
 	if (displayStatus == 'EXPIRED') return 'OVERDUE'
 	if (displayStatus == 'COMPLETED' && (summaryStatus == 'NOT_READY' || summaryStatus == 'PENDING' || summaryStatus == 'GENERATING')) return 'GENERATING'
 	return displayStatus
-}
-
-function mapDimensionName(code: string): string {
-	if (code == 'CONTENT_UNDERSTANDING') return '内容理解'
-	if (code == 'EVIDENCE_USE') return '原文应用'
-	if (code == 'EXPRESSION_COMPLETENESS') return '表达完整性'
-	return code
-}
-
-function mapDimensionMaxScore(code: string): number {
-	if (code == 'CONTENT_UNDERSTANDING') return 4
-	if (code == 'EVIDENCE_USE') return 3
-	if (code == 'EXPRESSION_COMPLETENESS') return 3
-	return 0
 }
 
 function mapTask(dto: TaskResponse): TaskItem {
@@ -103,7 +89,7 @@ function mapEvaluation(dto: AnswerEvaluationResponse): ReadingAnswerEvaluation {
 	const dimensions = new Array<ReadingDimensionScore>()
 	for (let i = 0; i < dto.dimensionScores.length; i++) {
 		const item = dto.dimensionScores[i]
-		dimensions.push({ code: item.code, name: mapDimensionName(item.code), score: item.score, maxScore: mapDimensionMaxScore(item.code), comment: item.comment })
+		dimensions.push({ code: item.code, name: item.name, score: item.score, maxScore: item.maxScore, comment: item.comment })
 	}
 	return {
 		answerId: dto.answerId.toString(),

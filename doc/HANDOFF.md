@@ -20,7 +20,7 @@
 
 ## 2. 当前结论
 
-项目已经从纯本地 Mock 原型演进为以真实学生端 v1 接口为主的学习端前端，当前主流程包括：
+项目已经从纯本地 Mock 原型演进为以真实学生端 v2 接口为主的学习端前端，当前主流程包括：
 
 1. 手机号密码登录；
 2. 启动时恢复会话和用户资料；
@@ -460,12 +460,12 @@ uni.login(provider='weixin')
 
 - 得分和题目总分；
 - AI 评价；
-- 内容理解、原文应用、表达完整性维度；
+- 后端返回的题型对应评分维度；
 - 题目解析；
 - 后续建议；
 - 正确选项。
 
-当前三个维度的最大分值在前端固定映射为 `4/3/3`。
+维度名称和满分直接使用后端返回的 `name/maxScore`，不再由前端写死。新任务可展示填空题 `8/2`、解答题 `6/3/1`，历史任务仍按后端冻结的 rubric 展示。
 
 答题历史说明：
 
@@ -519,8 +519,8 @@ READING_OPERATION_NOT_ALLOWED
 
 轮询策略：
 
-- 前 5 次每 2 秒一次；
-- 后 5 次每 5 秒一次；
+- 首次延迟 1 秒；
+- 后续约每 2 秒一次；
 - 共 10 次；
 - 达到上限后停止自动轮询，允许手动重新查询；
 - 页面隐藏或卸载时停止计时器；
@@ -633,6 +633,9 @@ READING_OPERATION_NOT_ALLOWED
 | `READING_OPERATION_NOT_ALLOWED` | `REFRESH_CONTEXT` | 刷新任务/题目，或引导设置二级密码 |
 | `READING_RATE_LIMITED` | `RETRY_LATER` | 稍后重试 |
 | `READING_VERIFICATION_FAILED` | `CORRECT_CREDENTIALS` | 修正手机号、密码或验证码 |
+| `READING_AI_CONFIGURATION_INVALID` | `QUERY_CURRENT_RESULT` | 保留答案并查询已保存结果 |
+| `READING_AI_RETRY_LATER` | `QUERY_CURRENT_RESULT` | 保留答案并稍后查询评价 |
+| `READING_EXTERNAL_SERVICE_UNAVAILABLE` | `QUERY_CURRENT_RESULT` | 避免把评价服务异常误当成重新交卷入口 |
 
 只有受保护接口的鉴权失败触发全局登录跳转。公开登录接口失败不会重启登录页。
 
@@ -967,7 +970,7 @@ reading_active_answer_request:{userId}:{studentId}:{taskId}
 
 ### 17.3 页面和文案不一致
 
-- `pages/help/ai-evaluation` 描述了“教师最终评价”和“AI 原始评价”，但当前学生端 v1 实现没有对应字段和页面切换；
+- `pages/help/ai-evaluation` 描述了“教师最终评价”和“AI 原始评价”，但当前学生端 v2 实现没有对应字段和页面切换；
 - 静态用户协议和隐私政策是产品文案，不代表已经完成法律审核；
 - 关于页“检查更新”只显示“当前已是最新版本”，没有真实版本检查；
 - 微信冲突页包含 mock ticket；
@@ -1155,7 +1158,7 @@ Rollup failed to resolve import "vue" from main.uts
 当前文档参考顺序建议：
 
 1. `doc/HANDOFF.md`：当前工作区总览；
-2. `doc/接口说明/3.学生端接口说明v1.md`：当前真实后端契约，是接口事实来源；
+2. `doc/接口说明/3.学生端接口说明v2.md`：当前真实后端契约，是接口事实来源；
 3. `doc/5.学生端统一接口请求与响应处理设计.md`：统一请求层设计；
 4. `doc/4.工作台与全局导航交互修改规划.md`：工作台、顶部学生上下文和手势设计；
 5. `README.md`：运行和联调概览；

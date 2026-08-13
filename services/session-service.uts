@@ -27,7 +27,7 @@ export function saveProfileIdentity(user: ReadingUserResponse, fallbackPhone: st
 	uni.setStorageSync(USER_ID_KEY, user.userId.toString())
 	uni.setStorageSync(PHONE_MASK_KEY, user.phoneNumber.length > 0 ? user.phoneNumber : maskPhone(fallbackPhone))
 	uni.setStorageSync(DISPLAY_NAME_KEY, user.displayName)
-	uni.setStorageSync(AVATAR_KEY, user.avatar)
+	uni.setStorageSync(AVATAR_KEY, user.avatar ?? '')
 }
 
 export function getAccessToken(): string {
@@ -41,7 +41,7 @@ export function getCurrentUserId(): string {
 }
 
 export function hasLocalSession(): boolean {
-	// v1 契约由服务端对同一 Token 滑动续期，本地初始 expiresIn 不能作为强制退出依据。
+	// 服务端会对同一 Token 滑动续期，本地初始 expiresIn 不能作为强制退出依据。
 	return getAccessToken().length > 0
 }
 

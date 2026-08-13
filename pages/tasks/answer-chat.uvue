@@ -7,7 +7,7 @@
 				<view class="online-dot"></view>
 				<view class="flex-1">
 					<text class="conversation-title">{{ taskTitle }}</text>
-					<text class="conversation-subtitle">AI 伴读在线 · 回答发送后不能修改</text>
+					<text class="conversation-subtitle">{{ conversationSubtitle }}</text>
 				</view>
 			</view>
 			<text v-if="question != null" class="progress-pill">{{ taskProgressText }}</text>
@@ -242,7 +242,7 @@
 											<text class="evaluation-copy flex-1">{{ item }}</text>
 										</view>
 									</view>
-									<button class="bubble-action continue-action" @click="openSummary">查看完整报告</button>
+									<button v-if="!demoMode" class="bubble-action continue-action" @click="openSummary">查看完整报告</button>
 								</template>
 
 								<template v-else-if="finalSummary != null && finalSummary.summaryStatus == 'FAILED'">
@@ -266,7 +266,7 @@
 					</view>
 
 					<view class="completed-actions">
-						<button class="quiet-action" @click="goTasks">返回任务列表</button>
+						<button class="quiet-action" @click="goTasks">{{ returnActionText }}</button>
 					</view>
 				</template>
 			</view>
@@ -309,6 +309,7 @@
 
 	const taskId = ref('')
 	const studentId = ref('')
+	const demoMode = ref(false)
 	const student = ref<Student | null>(null)
 	const task = ref<TaskItem | null>(null)
 	const question = ref<ReadingQuestion | null>(null)
@@ -352,6 +353,8 @@
 
 	const taskTitle = computed(() => task.value == null ? '阅读问答' : task.value.title)
 	const studentName = computed(() => student.value == null || student.value.name.length == 0 ? '同学' : student.value.name)
+	const conversationSubtitle = computed(() => demoMode.value ? '本地演示 · 随机生成一次完整问答' : 'AI 伴读在线 · 回答发送后不能修改')
+	const returnActionText = computed(() => demoMode.value ? '返回我的' : '返回任务列表')
 	const isChoiceQuestion = computed(() => question.value != null && (question.value.type == 'SINGLE_CHOICE' || question.value.type == 'MULTIPLE_CHOICE'))
 	const inputLocked = computed(() => pending.value != null || evaluation.value != null || awaitingEvaluation.value || submitting.value || confirmingSubmit.value)
 	const composerVisible = computed(() => question.value != null && evaluation.value == null && pending.value == null && !awaitingEvaluation.value && !submitting.value && !completed.value)
@@ -673,7 +676,7 @@
 			pollStopped.value = true
 			return
 		}
-		const delay = pollCount < 5 ? 2000 : 5000
+		const delay = pollCount == 0 ? 1000 : 2000
 		pollTimer = setTimeout(() => {
 			if (pageActive && pageGeneration == lifecycleGeneration && generation == evaluationGeneration) queryEvaluation()
 		}, delay)
@@ -776,10 +779,113 @@
 		queryFinalSummary()
 	}
 	function goTasks() {
+		if (demoMode.value) {
+			uni.navigateBack()
+			return
+		}
 		uni.switchTab({ url: '/pages/tasks/index' })
 	}
 	function openSummary() {
+		if (demoMode.value) return
 		uni.navigateTo({ url: '/pages/tasks/report-real?taskId=' + taskId.value })
+	}
+	function initializeDemo() {
+		student.value = getCurrentStudent()
+		taskId.value = 'local-answer-demo'
+		const scenario = Math.floor(Math.random() * 4)
+		let title = '《小王子》片段阅读'
+		let prompt = '小王子为什么认为真正重要的东西用眼睛是看不见的？请结合故事内容说说你的理解。'
+		let answerText = '因为外表只能让我们看到事物的样子，真正的感情和责任需要用心体会。小王子照顾玫瑰的经历，让他明白陪伴和付出才让彼此变得重要。'
+		let evaluationText = '回答抓住了“用心体会”和“责任”两个核心，还能联系小王子与玫瑰的经历说明理由，理解得很完整。'
+		let analysisText = '这句话强调事物的价值不只来自外表，更来自投入的时间、情感和责任。'
+		let suggestionText = '如果再引用狐狸关于“驯养”的话作为依据，表达会更有说服力。'
+		let strengthText = '能联系人物经历解释作品中的关键句。'
+		let score = 9
+
+		if (scenario == 1) {
+			title = '《草船借箭》片段阅读'
+			prompt = '诸葛亮为什么敢立下三天造十万支箭的军令状？请结合文中的条件说明。'
+			answerText = '诸葛亮提前判断三天后会有大雾，也了解曹操多疑、不会轻易出兵。他准备好草船和军士，利用天气与曹军的箭完成任务，说明他早有周密计划。'
+			evaluationText = '你从天气、人物性格和事前准备三个方面回答了问题，信息完整，因果关系也很清楚。'
+			analysisText = '诸葛亮的把握来自对天时、敌方性格和行动过程的综合判断，并不是冒险。'
+			suggestionText = '可以补充“鲁肃按要求准备船只”这一细节，让计划的完整性更突出。'
+			strengthText = '能从多个条件分析人物行动背后的原因。'
+			score = 10
+		} else if (scenario == 2) {
+			title = '《昆虫记》片段阅读'
+			prompt = '作者观察昆虫时表现出了怎样的科学态度？请至少写出两点。'
+			answerText = '作者会长时间耐心观察，不因为一次现象就下结论；他还会反复实验和记录细节，用事实验证自己的猜想。'
+			evaluationText = '回答概括出了耐心观察和反复验证两点科学态度，并用观察、实验、记录这些具体行为进行了说明。'
+			analysisText = '科学观察需要持续、客观和可验证，作者的记录方式正体现了这些特点。'
+			suggestionText = '还可以提到作者尊重生命、不随意用想象代替证据，使答案更丰富。'
+			strengthText = '能从具体研究行为中概括科学态度。'
+			score = 9
+		} else if (scenario == 3) {
+			title = '《海底两万里》片段阅读'
+			prompt = '尼摩船长是一个怎样的人？请结合一个具体情节进行说明。'
+			answerText = '尼摩船长勇敢而有同情心。遇到采珠人被鲨鱼袭击时，他冒着生命危险上前营救，后来还送给采珠人珍珠，说明他愿意帮助弱者。'
+			evaluationText = '观点明确，选择的救助采珠人情节能够直接支撑人物特点，叙述也很有条理。'
+			analysisText = '评价人物时，需要把性格判断和能够证明它的行为细节对应起来。'
+			suggestionText = '可以进一步说明尼摩船长复杂、神秘的一面，让人物分析更立体。'
+			strengthText = '能用具体情节支撑对人物性格的判断。'
+			score = 9
+		}
+
+		const demoQuestion: ReadingQuestion = {
+			id: 'local-demo-question',
+			sortNo: 1,
+			type: 'SHORT_ANSWER',
+			typeLabel: '简答题',
+			difficulty: 'MEDIUM',
+			prompt: prompt,
+			options: [],
+			totalScore: 10
+		}
+		const demoEvaluation: ReadingAnswerEvaluation = {
+			answerId: 'local-demo-answer',
+			taskQuestionId: demoQuestion.id,
+			answerStatus: 'EVALUATED',
+			score: score,
+			totalScore: 10,
+			correctOptionKeys: null,
+			referenceAnswer: null,
+			analysis: analysisText,
+			evaluation: evaluationText,
+			suggestion: suggestionText,
+			dimensionScores: [],
+			submittedTime: ''
+		}
+		task.value = {
+			id: taskId.value,
+			title: title,
+			book: title,
+			chapter: '本地随机演示',
+			teacher: 'AI 伴读',
+			description: '用于展示答题对话效果的本地模拟任务',
+			startAt: '',
+			deadline: '',
+			status: 'COMPLETED',
+			answeredCount: 1,
+			totalCount: 1,
+			totalScore: score,
+			canContinue: false,
+			summaryStatus: 'COMPLETED'
+		}
+		conversationTurns.value = [{ question: demoQuestion, answerText: answerText, evaluation: demoEvaluation }]
+		question.value = null
+		evaluation.value = null
+		completed.value = true
+		finalSummary.value = {
+			taskStudentId: 'local-demo-student',
+			summaryStatus: 'COMPLETED',
+			totalScore: score,
+			summary: '这次回答能够围绕问题表达观点，并使用阅读材料中的细节说明理由。整体思路清楚，已经完成了一次很好的阅读思考。',
+			strengths: [strengthText],
+			improvements: ['继续练习引用原文关键词，让每一个观点都有更准确的依据。']
+		}
+		loading.value = false
+		loadError.value = ''
+		scrollConversation()
 	}
 	async function initialize() {
 		if (initializing || !pageActive) return
@@ -844,11 +950,13 @@
 	}
 
 	onLoad((options) => {
+		demoMode.value = options['demo'] == '1'
 		taskId.value = options['taskId'] ?? ''
 		studentId.value = getCurrentStudentId()
 		pageActive = true
 		lifecycleGeneration += 1
-		initialize()
+		if (demoMode.value) initializeDemo()
+		else initialize()
 	})
 	onShow(() => {
 		if (!pageActive) {

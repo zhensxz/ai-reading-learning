@@ -13,7 +13,7 @@ export type RegisterResponse = {
 export type ReadingUserResponse = {
 	userId: number,
 	displayName: string,
-	avatar: string,
+	avatar: string | null,
 	phoneNumber: string
 }
 
@@ -29,6 +29,10 @@ export type StudentBindingResponse = {
 	status: string,
 	count: number,
 	students: StudentResponse[]
+}
+
+export type StudentBindingCreatedResponse = {
+	studentId: number
 }
 
 export type LoginResponse = {
@@ -75,9 +79,9 @@ export type TaskResponse = {
 	taskName: string,
 	// 实际联调数据可能返回 null；页面模型统一归一化为空字符串。
 	taskDescription?: string | null,
-	bookId?: number,
+	bookId: number,
 	bookTitle: string,
-	chapterId?: number,
+	chapterId: number,
 	chapterTitle: string,
 	startTime: string,
 	deadline: string,
@@ -110,7 +114,9 @@ export type NextQuestionResponse = {
 
 export type DimensionScoreResponse = {
 	code: string,
+	name: string,
 	score: number,
+	maxScore: number,
 	comment: string
 }
 

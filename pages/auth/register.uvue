@@ -27,9 +27,9 @@
 			</template>
 			<template v-else>
 				<text class="card-title">设置登录密码</text>
-				<text class="muted">密码至少 6 位，请勿使用短信验证码作为密码。</text>
-				<input v-model="password" class="input" password maxlength="32" placeholder="设置登录密码" />
-				<input v-model="confirmPassword" class="input" password maxlength="32" placeholder="再次输入密码" />
+				<text class="muted">密码须为 8 至 20 位，请勿使用短信验证码作为密码。</text>
+				<input v-model="password" class="input" password maxlength="20" placeholder="设置登录密码" />
+				<input v-model="confirmPassword" class="input" password maxlength="20" placeholder="再次输入密码" />
 				<button class="primary-button" :disabled="submitting" @click="finish">{{ submitting ? '注册中…' : '完成注册' }}</button>
 			</template>
 		</view>
@@ -101,8 +101,8 @@
 	}
 
 	async function finish() {
-		if (password.value.length < 6) {
-			uni.showToast({ title: '密码至少 6 位', icon: 'none' })
+		if (password.value.length < 8 || password.value.length > 20) {
+			uni.showToast({ title: '密码须为 8 至 20 位', icon: 'none' })
 			return
 		}
 		if (password.value != confirmPassword.value) {

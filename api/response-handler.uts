@@ -13,6 +13,11 @@ function recoveryActionForBusinessCode(businessCode: string): ApiRecoveryAction 
 	if (businessCode == 'READING_OPERATION_NOT_ALLOWED') return 'REFRESH_CONTEXT'
 	if (businessCode == 'READING_RATE_LIMITED') return 'RETRY_LATER'
 	if (businessCode == 'READING_VERIFICATION_FAILED') return 'CORRECT_CREDENTIALS'
+	// AI/外部服务异常时，文字答案可能已经成功保存。保留原幂等请求并查询当前评价，
+	// 避免把“稍后重试”误解成重新提交同一道题。
+	if (businessCode == 'READING_AI_CONFIGURATION_INVALID') return 'QUERY_CURRENT_RESULT'
+	if (businessCode == 'READING_AI_RETRY_LATER') return 'QUERY_CURRENT_RESULT'
+	if (businessCode == 'READING_EXTERNAL_SERVICE_UNAVAILABLE') return 'QUERY_CURRENT_RESULT'
 	return 'NONE'
 }
 
