@@ -1,0 +1,143 @@
+<template>
+	<scroll-view class="page" scroll-y>
+		<AppStateView v-if="!mockMode" symbol="…" title="报告暂未开放" description="后端尚未提供总体报告和逐题历史查询接口，当前不展示演示数据。" action="返回任务列表" @action="goTasks" />
+		<template v-else-if="report != null && task != null">
+			<view class="hero report-hero">
+				<text class="white-muted">{{ mode == 'parent' ? '孩子的任务报告' : '本次阅读报告' }}</text>
+				<text class="report-title">{{ report.taskTitle }}</text>
+				<view class="row-between score-summary">
+					<view><text class="white-muted">总分</text><text class="total-score">{{ report.score }}/{{ report.totalScore }}</text></view>
+					<view class="source-pill"><text class="source-text">{{ reportSource }}</text></view>
+				</view>
+				<text class="white-muted">完成时间：{{ report.completedAt }}</text>
+			</view>
+
+			<view class="card">
+				<text class="card-title">总体评价</text>
+				<text class="body report-copy">{{ report.summary }}</text>
+			</view>
+
+			<view class="card">
+				<text class="card-title">评分维度</text>
+				<ScoreBar label="内容理解" :value="report.contentScore" />
+				<ScoreBar label="证据使用" :value="report.evidenceScore" />
+				<ScoreBar label="表达完整性" :value="report.expressionScore" />
+			</view>
+
+			<view class="card strength-card"><text class="feedback-heading">本次表现较好</text><text class="body">{{ report.strength }}</text></view>
+			<view class="card improve-card"><text class="feedback-heading">需要改进</text><text class="body">{{ report.improvement }}</text></view>
+			<view class="card next-card"><text class="feedback-heading">下一步阅读建议</text><text class="body">{{ report.nextStep }}</text></view>
+
+			<text class="section-title">逐题回顾</text>
+			<view v-for="(question, index) in questions" :key="question.id" class="card review-card" :class="answerIsIncorrect(question) ? 'review-card-error' : ''">
+				<view class="review-layout">
+					<view class="review-bookmark" :class="answerIsIncorrect(question) ? 'review-bookmark-error' : ''"><text class="review-number">{{ index + 1 }}</text></view>
+					<view class="flex-1">
+				<view class="row-between review-header" @click="toggle(question.id)">
+					<text class="card-title flex-1">第 {{ index + 1 }} 题 · {{ question.typeLabel }}</text>
+					<text class="link">{{ expandedId == question.id ? '收起' : '展开' }}</text>
+				</view>
+				<text class="body review-prompt">{{ question.prompt }}</text>
+				<view v-if="expandedId == question.id" class="review-detail">
+					<view class="divider"></view>
+					<template v-if="answerFor(question.id) != null">
+						<text class="feedback-label">学生答案</text>
+						<text class="body">{{ answerText(question.id) }}</text>
+						<text class="feedback-label top-gap">得分</text>
+						<text class="body answer-result" :class="answerIsIncorrect(question) ? 'answer-result-error' : ''">{{ answerResultText(question) }}</text>
+						<view v-if="answerTeacherComment(question.id).length > 0" class="source-switch">
+							<view class="source-option" :class="showTeacher ? 'source-active' : ''" @click="showTeacher = true"><text :class="showTeacher ? 'source-text-active' : 'source-text-idle'">教师最终评价</text></view>
+							<view class="source-option" :class="!showTeacher ? 'source-active' : ''" @click="showTeacher = false"><text :class="!showTeacher ? 'source-text-active' : 'source-text-idle'">AI 原始评价</text></view>
+						</view>
+						<text class="feedback-label top-gap">{{ answerEvaluationTitle(question.id) }}</text>
+						<text class="body">{{ answerEvaluation(question.id) }}</text>
+					</template>
+					<template v-else>
+						<text class="muted">该历史任务的逐题明细暂未同步，可先查看总体报告。</text>
+					</template>
+					<text class="feedback-label top-gap">解析与依据</text>
+					<text class="body">{{ question.explanation }}</text>
+					<text class="muted evidence-copy">“{{ question.evidence }}”</text>
+				</view>
+					</view>
+				</view>
+			</view>
+			<view class="source-note"><text class="muted flex-1">教师评价会优先显示；AI 评价用于提供及时学习反馈。</text><text class="link" @click="openAiHelp">了解评价来源</text></view>
+		</template>
+		<AppStateView v-else symbol="…" title="报告尚未生成" description="答案和已有逐题评价不会受影响，请稍后再来查看。" action="返回任务列表" @action="goTasks" />
+	</scroll-view>
+</template>
+
+<script setup lang="uts">
+	import ScoreBar from '@/components/score-bar/score-bar.uvue'
+	import AppStateView from '@/components/app-state-view/app-state-view.uvue'
+	import type { AnswerRecord, Question, Report, TaskItem } from '@/types/models.uts'
+	import { getAnswer, getDisplayMode, getQuestions, getReport, getTask } from '@/api/mock-backend.uts'
+	import { USE_MOCK_API } from '@/config/runtime.uts'
+	const taskId = ref('')
+	const task = ref<TaskItem | null>(null)
+	const report = ref<Report | null>(null)
+	const questions = ref<Question[]>([])
+	const mode = ref('student')
+	const expandedId = ref('')
+	const showTeacher = ref(true)
+	const mockMode = USE_MOCK_API
+	const reportSource = computed(() => hasTeacherEvaluation() ? '教师评价优先' : (report.value == null ? '' : report.value.source))
+	function load() {
+		if (!mockMode) return
+		task.value = getTask(taskId.value)
+		report.value = getReport(taskId.value)
+		questions.value = getQuestions(taskId.value)
+		mode.value = getDisplayMode()
+	}
+	function answerFor(questionId: string): AnswerRecord | null { return getAnswer(taskId.value, questionId) }
+	function answerText(questionId: string): string { const answer = answerFor(questionId); return answer == null ? '' : answer.answer.split('|').join('、') }
+	function answerScore(questionId: string): string { const answer = answerFor(questionId); return answer == null ? '' : answer.score.toString() + '/' + answer.maxScore.toString() }
+	function isObjectiveQuestion(question: Question): boolean { return question.type == 'single' || question.type == 'multiple' || question.type == 'fill' }
+	function answerIsIncorrect(question: Question): boolean { const answer = answerFor(question.id); return answer != null && isObjectiveQuestion(question) && answer.score < answer.maxScore }
+	function answerResultText(question: Question): string { return answerIsIncorrect(question) ? '回答错误 · ' + answerScore(question.id) : answerScore(question.id) }
+	function answerComment(questionId: string): string { const answer = answerFor(questionId); return answer == null ? '' : answer.comment }
+	function answerTeacherComment(questionId: string): string { const answer = answerFor(questionId); return answer == null ? '' : answer.teacherComment }
+	function answerEvaluationTitle(questionId: string): string { return answerTeacherComment(questionId).length > 0 && showTeacher.value ? '教师最终评价' : 'AI 原始评价' }
+	function answerEvaluation(questionId: string): string { const teacher = answerTeacherComment(questionId); return teacher.length > 0 && showTeacher.value ? teacher : answerComment(questionId) }
+	function hasTeacherEvaluation(): boolean {
+		for (let i = 0; i < questions.value.length; i++) { if (answerTeacherComment(questions.value[i].id).length > 0) return true }
+		return false
+	}
+	function toggle(questionId: string) { expandedId.value = expandedId.value == questionId ? '' : questionId }
+	function goTasks() { uni.switchTab({ url: '/pages/tasks/index' }) }
+	function openAiHelp() { uni.navigateTo({ url: '/pages/help/ai-evaluation' }) }
+	onLoad((options) => { taskId.value = options['taskId'] ?? ''; load() })
+	onShow(() => { if (taskId.value.length > 0) load() })
+</script>
+
+<style>
+	.report-title { margin: 7px 0 18px; color: #ffffff; font-size: 23px; font-weight: 700; line-height: 31px; }
+	.score-summary { margin-bottom: 12px; }
+	.total-score { color: #ffffff; font-size: 32px; font-weight: 700; }
+	.source-pill { padding: 6px 10px; border-radius: 16px; background-color: #ffffff; }
+	.source-text { color: #1f5b45; font-size: 12px; font-weight: 700; }
+	.report-copy { margin-top: 10px; }
+	.feedback-heading { margin-bottom: 8px; font-size: 16px; font-weight: 700; }
+	.strength-card { border-left: 4px solid #39a06b; }
+	.improve-card { border-left: 4px solid #e3a42c; }
+	.next-card { border-left: 4px solid #9bcb70; }
+	.review-layout { flex-direction: row; align-items: stretch; }
+	.review-bookmark { width: 28px; min-height: 48px; margin-right: 12px; border-radius: 8px 8px 14px 14px; background-color: #1f5b45; align-items: center; padding-top: 9px; box-sizing: border-box; }
+	.review-card-error { border-color: #e6b0ab; }
+	.review-bookmark-error { background-color: #b13f38; }
+	.review-number { color: #ffffff; font-size: 12px; font-weight: 700; }
+	.review-header { min-height: 44px; }
+	.review-prompt { margin-top: 9px; }
+	.feedback-label { font-size: 14px; font-weight: 700; }
+	.top-gap { margin-top: 14px; }
+	.answer-result { margin-top: 4px; }
+	.answer-result-error { color: #a03933; font-weight: 700; }
+	.evidence-copy { margin-top: 8px; padding: 10px; border-radius: 10px; background-color: #e9f6ed; }
+	.source-switch { margin-top: 14px; padding: 4px; border-radius: 13px; background-color: #e6eee8; flex-direction: row; }
+	.source-option { flex: 1; min-height: 38px; border-radius: 10px; align-items: center; justify-content: center; }
+	.source-active { background-color: #ffffff; }
+	.source-text-active { color: #1f5b45; font-size: 12px; font-weight: 700; }
+	.source-text-idle { color: #64756b; font-size: 12px; }
+	.source-note { margin-top: 18px; padding: 14px; border-radius: 15px; background-color: #edf6ef; flex-direction: row; align-items: center; }
+</style>

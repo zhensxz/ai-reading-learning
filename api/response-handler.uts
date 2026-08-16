@@ -1,0 +1,71 @@
+import type { ApiResponse } from '@/types/api-models.uts'
+import { ReadingApiError } from '@/types/errors.uts'
+import type { ApiRecoveryAction } from '@/types/errors.uts'
+
+export const AUTHENTICATION_REQUIRED = 'READING_AUTHENTICATION_REQUIRED'
+
+function recoveryActionForBusinessCode(businessCode: string): ApiRecoveryAction {
+	if (businessCode == 'READING_PARAMETER_INVALID') return 'CORRECT_INPUT'
+	if (businessCode == 'READING_DATA_NOT_FOUND') return 'REFRESH_DATA'
+	if (businessCode == 'READING_DATA_CONFLICT') return 'QUERY_CURRENT_RESULT'
+	if (businessCode == AUTHENTICATION_REQUIRED) return 'LOGIN'
+	if (businessCode == 'READING_ACCESS_DENIED') return 'SELECT_STUDENT'
+	if (businessCode == 'READING_OPERATION_NOT_ALLOWED') return 'REFRESH_CONTEXT'
+	if (businessCode == 'READING_RATE_LIMITED') return 'RETRY_LATER'
+	if (businessCode == 'READING_VERIFICATION_FAILED') return 'CORRECT_CREDENTIALS'
+	// AI/外部服务异常时，文字答案可能已经成功保存。保留原幂等请求并查询当前评价，
+	// 避免把“稍后重试”误解成重新提交同一道题。
+	if (businessCode == 'READING_AI_CONFIGURATION_INVALID') return 'QUERY_CURRENT_RESULT'
+	if (businessCode == 'READING_AI_RETRY_LATER') return 'QUERY_CURRENT_RESULT'
+	if (businessCode == 'READING_EXTERNAL_SERVICE_UNAVAILABLE') return 'QUERY_CURRENT_RESULT'
+	return 'NONE'
+}
+
+function isRetryableBusinessFailure(action: ApiRecoveryAction): boolean {
+	return action == 'RETRY_LATER'
+}
+
+function isAuthenticationFailure(statusCode: number, businessCode: string): boolean {
+	return statusCode == 401 || businessCode == AUTHENTICATION_REQUIRED
+}
+
+/**
+ * 统一解包后端 { code, msg, data, businessCode } 响应。
+ * 页面和业务服务只会收到 data 或 ReadingApiError，不接触响应包结构。
+ */
+export function unwrapApiResponse<T>(body: ApiResponse<T> | null, statusCode: number, dataRequired: boolean): T | null {
+	if (body == null) {
+		if (statusCode == 401) {
+			throw new ReadingApiError('AUTH', '登录状态无效或已过期', AUTHENTICATION_REQUIRED, statusCode, false, 'LOGIN')
+		}
+		throw new ReadingApiError('PROTOCOL', '服务返回了无法识别的响应', '', statusCode, statusCode >= 500, 'NONE')
+	}
+
+	const businessCode = body.businessCode ?? ''
+	const message = body.msg ?? ''
+	const action = recoveryActionForBusinessCode(businessCode)
+
+	if (isAuthenticationFailure(statusCode, businessCode)) {
+		throw new ReadingApiError('AUTH', message.length > 0 ? message : '登录状态无效或已过期', businessCode.length > 0 ? businessCode : AUTHENTICATION_REQUIRED, statusCode, false, 'LOGIN')
+	}
+
+	if (statusCode < 200 || statusCode >= 300) {
+		const retryable = statusCode == 408 || statusCode == 429 || statusCode >= 500
+		const httpAction: ApiRecoveryAction = statusCode == 429 ? 'RETRY_LATER' : action
+		throw new ReadingApiError('HTTP', message.length > 0 ? message : '服务暂时不可用（HTTP ' + statusCode.toString() + '）', businessCode, statusCode, retryable, httpAction)
+	}
+
+	if (body.code == null) {
+		throw new ReadingApiError('PROTOCOL', '服务响应缺少 code 字段', businessCode, statusCode, false, 'NONE')
+	}
+
+	if (body.code != 0) {
+		throw new ReadingApiError('BUSINESS', message.length > 0 ? message : '请求失败', businessCode, statusCode, isRetryableBusinessFailure(action), action)
+	}
+
+	const data = body.data
+	if (dataRequired && data == null) {
+		throw new ReadingApiError('PROTOCOL', '服务响应缺少 data 字段', '', statusCode, false, 'NONE')
+	}
+	return data == null ? null : data as T
+}

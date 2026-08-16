@@ -1,0 +1,159 @@
+<template>
+	<scroll-view class="auth-page" scroll-y>
+		<view class="wash wash-left"></view>
+		<view class="wash wash-right"></view>
+		<view class="auth-shell" :style="'padding-top:' + (34 + safeTop) + 'px;padding-bottom:' + (28 + safeBottom) + 'px'">
+			<view class="brand-block">
+			<view class="brand-art">
+				<view class="sprout-stem"></view>
+				<view class="sprout-leaf leaf-left"></view>
+				<view class="sprout-leaf leaf-right"></view>
+				<view class="book-page page-left"></view>
+				<view class="book-page page-right"></view>
+				<view class="book-spine"></view>
+			</view>
+			<text class="brand-title">AI伴读</text>
+			</view>
+			<view class="card auth-card">
+			<text class="auth-title">登录账号</text>
+			<text class="label">手机号</text>
+			<input v-model="phone" class="input auth-input" type="number" maxlength="11" placeholder="请输入 11 位手机号" />
+			<view class="row-between">
+				<text class="label">登录密码</text>
+				<text class="link" @click="showPassword = !showPassword">{{ showPassword ? '隐藏' : '显示' }}</text>
+			</view>
+			<input v-model="password" class="input auth-input" :password="!showPassword" maxlength="128" placeholder="请输入登录密码" />
+			<view class="row agreement">
+				<view class="check" :class="agreed ? 'check-active' : ''" @click="agreed = !agreed"><text v-if="agreed" class="check-text">✓</text></view>
+				<view class="agreement-copy">
+					<text class="agreement-text" @click="agreed = !agreed">我已阅读并同意</text>
+					<text class="agreement-link" @click="openAgreement">《用户协议》</text>
+					<text class="agreement-text">和</text>
+					<text class="agreement-link" @click="openPrivacy">《隐私政策》</text>
+				</view>
+			</view>
+			<button class="primary-button login-button" :disabled="submitting" @click="submit">{{ submitting ? '登录中…' : '登录' }}</button>
+			<!-- #ifdef MP-WEIXIN -->
+			<button class="wechat-button" @click="uni.navigateTo({ url: '/pages/auth/wechat' })">使用微信快捷登录</button>
+			<!-- #endif -->
+			<view class="row-between auth-links">
+				<text v-if="mockMode" class="link" @click="uni.navigateTo({ url: '/pages/auth/forgot-password' })">忘记密码</text>
+				<text v-else class="muted register-hint">还没有账号？</text>
+				<text class="link link-strong" @click="uni.navigateTo({ url: '/pages/auth/register' })">注册新账号</text>
+			</view>
+			</view>
+			<view class="privacy-note row">
+				<view class="privacy-dot"></view>
+				<text class="privacy-text">专注阅读，认真成长</text>
+			</view>
+		</view>
+	</scroll-view>
+</template>
+
+<script setup lang="uts">
+	import { ApiRequestController } from '@/api/http-client.uts'
+	import { USE_MOCK_API } from '@/config/runtime.uts'
+	import { loginAccount } from '@/services/reading-service.uts'
+	import { apiErrorMessage, ReadingApiError } from '@/types/errors.uts'
+	import { debugError, debugLog, maskPhoneForLog } from '@/utils/debug-log.uts'
+	import { goStudentEntry } from '@/utils/navigation.uts'
+	import { getSafeBottomInset, getStatusBarInset } from '@/utils/device.uts'
+
+	const phone = ref('')
+	const password = ref('')
+	const showPassword = ref(false)
+	const agreed = ref(false)
+	const submitting = ref(false)
+	const mockMode = USE_MOCK_API
+	const safeTop = getStatusBarInset()
+	const safeBottom = getSafeBottomInset()
+	const loginController = new ApiRequestController()
+	let loginGeneration = 0
+	function openAgreement() { uni.navigateTo({ url: '/pages/legal/user-agreement' }) }
+	function openPrivacy() { uni.navigateTo({ url: '/pages/legal/privacy-policy' }) }
+	onLoad((options) => {
+		phone.value = options['phone'] ?? ''
+		debugLog('LOGIN', 'page loaded; presetPhone=' + (phone.value.length > 0 ? maskPhoneForLog(phone.value) : 'none') + ' mockMode=' + mockMode.toString())
+	})
+
+	async function submit() {
+		if (submitting.value) return
+		debugLog('LOGIN', 'submit tapped phone=' + maskPhoneForLog(phone.value) + ' passwordProvided=' + (password.value.length > 0).toString() + ' agreement=' + agreed.value.toString())
+		if (!/^1[3-9]\d{9}$/.test(phone.value)) {
+			debugError('LOGIN', 'client validation failed: invalid phone format')
+			uni.showToast({ title: '请输入正确的手机号', icon: 'none' })
+			return
+		}
+		if (password.value.length == 0 || password.value.length > 128) {
+			debugError('LOGIN', 'client validation failed: invalid password length')
+			uni.showToast({ title: '请输入登录密码', icon: 'none' })
+			return
+		}
+		if (!agreed.value) {
+			debugError('LOGIN', 'client validation failed: agreement not accepted')
+			uni.showToast({ title: '请先同意协议与隐私政策', icon: 'none' })
+			return
+		}
+		loginGeneration += 1
+		const generation = loginGeneration
+		loginController.abortAll()
+		submitting.value = true
+		try {
+			const students = await loginAccount(phone.value, password.value, loginController)
+			if (generation != loginGeneration) return
+			debugLog('LOGIN', 'submit success; students=' + students.length.toString() + ' routing to student entry')
+			goStudentEntry(students.length)
+		} catch (error) {
+			if (generation != loginGeneration) return
+			const caughtError = error as Error
+			if (caughtError instanceof ReadingApiError) {
+				debugError('LOGIN', 'submit failed kind=' + caughtError.kind + ' httpStatus=' + caughtError.httpStatus.toString() + ' businessCode=' + (caughtError.businessCode.length > 0 ? caughtError.businessCode : '-') + ' retryable=' + caughtError.retryable.toString() + ' message=' + caughtError.message)
+			} else {
+				debugError('LOGIN', 'submit failed unexpectedError=' + caughtError.message)
+			}
+			uni.showToast({ title: apiErrorMessage(caughtError), icon: 'none' })
+		} finally {
+			if (generation == loginGeneration) submitting.value = false
+		}
+	}
+	onHide(() => { loginGeneration += 1; loginController.abortAll(); submitting.value = false })
+	onUnmounted(() => { loginGeneration += 1; loginController.abortAll(); submitting.value = false })
+</script>
+
+<style>
+	.auth-page { height: 100%; background-color: #f4f9f3; }
+	.auth-shell { position: relative; z-index: 1; padding: 34px 22px 28px; box-sizing: border-box; }
+	.wash { position: absolute; z-index: 0; border-radius: 999px; background-color: #dff1df; }
+	.wash-left { width: 210px; height: 210px; top: -92px; left: -96px; }
+	.wash-right { width: 128px; height: 128px; top: 118px; right: -76px; background-color: #ebf6d9; }
+	.brand-block { align-items: center; margin-bottom: 30px; }
+	.brand-art { position: relative; width: 112px; height: 92px; margin-bottom: 10px; }
+	.book-page { position: absolute; bottom: 3px; width: 51px; height: 48px; border: 3px solid #2f7d4a; background-color: #ffffff; }
+	.page-left { left: 6px; border-radius: 8px 3px 8px 18px; transform: rotate(6deg); }
+	.page-right { right: 6px; border-radius: 3px 8px 18px 8px; transform: rotate(-6deg); }
+	.book-spine { position: absolute; left: 54px; bottom: 6px; width: 4px; height: 43px; border-radius: 2px; background-color: #a7d46f; }
+	.sprout-stem { position: absolute; left: 54px; top: 18px; width: 4px; height: 34px; border-radius: 3px; background-color: #2f7d4a; }
+	.sprout-leaf { position: absolute; top: 13px; width: 25px; height: 15px; background-color: #7fbf4d; }
+	.leaf-left { left: 31px; border-radius: 15px 3px 15px 3px; transform: rotate(12deg); }
+	.leaf-right { right: 31px; border-radius: 3px 15px 3px 15px; transform: rotate(-12deg); }
+	.brand-title { color: #173426; font-family: STKaiti, KaiTi; font-size: 34px; font-weight: 700; line-height: 44px; letter-spacing: 2px; }
+	.auth-card { margin-top: 0; padding: 24px 20px 22px; border: 1px solid #dcebdd; border-radius: 24px; box-shadow: 0 12px 30px rgba(42, 91, 57, 0.08); }
+	.auth-title { color: #173426; font-size: 21px; font-weight: 700; line-height: 29px; }
+	.auth-input { border: 1px solid #e0ebe2; background-color: #f7faf6; color: #173426; }
+	.agreement { margin-top: 18px; align-items: flex-start; }
+	.check { width: 20px; height: 20px; margin-right: 8px; border-radius: 7px; border: 1px solid #9fb1a4; background-color: #ffffff; align-items: center; justify-content: center; }
+	.check-active { background-color: #2f7d4a; border-color: #2f7d4a; }
+	.check-text { color: #ffffff; font-size: 13px; }
+	.agreement-copy { flex: 1; flex-direction: row; flex-wrap: wrap; }
+	.agreement-text { color: #607267; font-size: 12px; line-height: 20px; }
+	.agreement-link { color: #1f5b45; font-size: 12px; line-height: 20px; }
+	.login-button { margin-top: 22px; border-radius: 15px; box-shadow: 0 7px 16px rgba(47, 125, 74, 0.18); }
+	.wechat-button { height: 48px; margin-top: 12px; border: 1px solid #cfe1d4; border-radius: 15px; background-color: #ffffff; color: #1f5b45; font-size: 15px; line-height: 48px; }
+	.wechat-button::after { border: none; }
+	.auth-links { margin-top: 20px; padding: 0 2px; }
+	.register-hint { margin-top: 0; }
+	.link-strong { font-weight: 700; }
+	.privacy-note { justify-content: center; margin-top: 24px; margin-bottom: 14px; }
+	.privacy-dot { width: 7px; height: 7px; margin-right: 8px; border-radius: 4px; background-color: #a7d46f; }
+	.privacy-text { color: #718077; font-size: 12px; letter-spacing: 1px; }
+</style>

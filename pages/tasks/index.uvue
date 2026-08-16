@@ -1,0 +1,139 @@
+<template>
+	<view class="app-page-shell tab-page-transition" :class="tabTransitionActive ? 'tab-page-transition-active' : ''" :style="tabTransitionStyle" @touchstart="handleTabTouchStart" @touchmove="handleTabTouchMove" @touchend="handleTabTouchEnd" @touchcancel="handleTabTouchCancel">
+		<StudentContextHeader title="任务" :student="student" :show-back="false" :show-actions="false" :menu-reset-token="0" />
+		<view class="tasks-content">
+			<view class="filter-panel">
+				<text class="filter-label">任务状态</text>
+				<scroll-view class="filter-scroll" scroll-x :show-scrollbar="false" @touchstart.stop @touchmove.stop @touchend.stop @touchcancel.stop>
+					<view class="filter-row">
+						<view v-for="item in filters" :key="item.key" class="filter-pill" :class="activeFilter == item.key ? 'filter-active' : ''" @click="activeFilter = item.key">
+							<text :class="activeFilter == item.key ? 'filter-text-active' : 'filter-text'">{{ item.label }}</text>
+						</view>
+					</view>
+				</scroll-view>
+			</view>
+			<scroll-view class="task-list" scroll-y refresher-enabled :refresher-triggered="refreshing" @refresherrefresh="refresh" @touchstart.stop="handleTabTouchStart" @touchmove.stop="handleTabTouchMove" @touchend.stop="handleTabTouchEnd" @touchcancel.stop="handleTabTouchCancel">
+				<view class="list-panel">
+					<view class="module-header"><text class="module-title">任务列表</text><text class="module-note">{{ visibleTasks.length }} 项</text></view>
+					<view v-for="task in visibleTasks" :key="task.id" class="card task-item" @click="openTask(task.id)">
+						<view class="row-between">
+							<text class="card-title flex-1">{{ task.title }}</text>
+							<text class="badge" :class="task.status == 'OVERDUE' || task.status == 'UPCOMING' ? 'badge-warn' : ''">{{ statusLabel(task.status) }}</text>
+						</view>
+						<text class="muted task-meta">{{ task.book }} · {{ task.chapter }}</text>
+						<text class="muted">{{ task.startAt }} 至 {{ task.deadline }}</text>
+						<view class="row progress-row">
+							<view class="progress-track flex-1 gap-right"><view class="progress-value" :style="'width:' + progress(task) + '%'" /></view>
+							<text class="muted">{{ task.answeredCount }}/{{ task.totalCount }}</text>
+						</view>
+					</view>
+					<AppStateView v-if="visibleTasks.length == 0" symbol="○" title="当前筛选下没有任务" description="可以切换上方状态查看其他阅读任务。" action="查看全部" @action="activeFilter = 'ALL'" />
+				</view>
+			</scroll-view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import AppStateView from '@/components/app-state-view/app-state-view.uvue'
+	import StudentContextHeader from '@/components/student-context-header/student-context-header.uvue'
+	import { ApiRequestController } from '@/api/http-client.uts'
+	import type { Student, TaskItem } from '@/types/models.uts'
+	import { listTasks, taskStatusLabel } from '@/services/reading-service.uts'
+	import { getCurrentStudent, getCurrentStudentId } from '@/services/student-state.uts'
+	import { apiErrorMessage, apiRecoveryAction } from '@/types/errors.uts'
+	import { getPreviousTabVisit, recordTabVisit, TabPageTransitionController, TabSwipeController } from '@/utils/tab-swipe.uts'
+	const student = ref<Student | null>(null)
+	const tasks = ref<TaskItem[]>([])
+	const refreshing = ref(false)
+	const activeFilter = ref('ALL')
+	const loadController = new ApiRequestController()
+	let loadGeneration = 0
+	let loadedStudentId = ''
+	const filters = [
+		{ key: 'ALL', label: '全部' }, { key: 'UPCOMING', label: '待开始' },
+		{ key: 'TODO', label: '待完成' }, { key: 'IN_PROGRESS', label: '进行中' },
+		{ key: 'GENERATING', label: '评价中' }, { key: 'COMPLETED', label: '已完成' },
+		{ key: 'OVERDUE', label: '已逾期' }
+	]
+	const tabSwipe = new TabSwipeController(1)
+	const tabTransitionStyle = ref('transform: translateX(0px); opacity: 1;')
+	const tabTransitionActive = ref(false)
+	const tabTransition = new TabPageTransitionController(1, (style: string, active: boolean) => {
+		tabTransitionStyle.value = style
+		tabTransitionActive.value = active
+	})
+	let ignoreTaskClicksUntil = 0
+	const visibleTasks = computed(() => tasks.value.filter((task) => {
+		if (activeFilter.value == 'ALL') return true
+		return task.status == activeFilter.value
+	}))
+	async function load() {
+		loadGeneration += 1
+		const generation = loadGeneration
+		loadController.abortAll()
+		student.value = getCurrentStudent()
+		const studentId = getCurrentStudentId()
+		if (studentId.length == 0) { uni.reLaunch({ url: '/pages/binding/empty' }); return }
+		if (loadedStudentId != studentId) tasks.value = new Array<TaskItem>()
+		try {
+			const result = await listTasks(studentId, loadController)
+			if (generation != loadGeneration || getCurrentStudentId() != studentId) return
+			tasks.value = result
+			loadedStudentId = studentId
+		} catch (error) {
+			if (generation != loadGeneration) return
+			if (apiRecoveryAction(error as Error) == 'SELECT_STUDENT') {
+				uni.navigateTo({ url: '/pages/student/select' })
+				return
+			}
+			uni.showToast({ title: apiErrorMessage(error as Error), icon: 'none' })
+		} finally {
+			if (generation == loadGeneration) refreshing.value = false
+		}
+	}
+	function refresh() { refreshing.value = true; load() }
+	function statusLabel(status: string): string { return taskStatusLabel(status) }
+	function progress(task: TaskItem): number { return task.totalCount <= 0 ? 0 : Math.round(task.answeredCount / task.totalCount * 100) }
+	function openTask(taskId: string) {
+		if (Date.now() < ignoreTaskClicksUntil) return
+		uni.navigateTo({ url: '/pages/tasks/detail?taskId=' + taskId })
+	}
+	function handleTabTouchStart(event: TouchEvent) { tabSwipe.start(event) }
+	function handleTabTouchMove(event: TouchEvent) {
+		if (tabTransition.begin(tabSwipe.move(event), event)) ignoreTaskClicksUntil = Date.now() + 500
+	}
+	function handleTabTouchEnd(event: TouchEvent) {
+		if (tabTransition.begin(tabSwipe.end(event), event)) ignoreTaskClicksUntil = Date.now() + 500
+	}
+	function handleTabTouchCancel(event: TouchEvent) {
+		if (tabTransition.begin(tabSwipe.cancel(event), event)) ignoreTaskClicksUntil = Date.now() + 500
+	}
+	function handleSystemBack(): boolean | null {
+		const target = getPreviousTabVisit(1)
+		if (target == null) return null
+		tabSwipe.reset()
+		tabTransition.beginBack(target)
+		return true
+	}
+	onBackPress((): boolean | null => handleSystemBack())
+	onShow(() => { recordTabVisit(1); tabTransition.playEnter(); load() })
+	onHide(() => { loadGeneration += 1; loadController.abortAll(); refreshing.value = false; tabSwipe.reset(); tabTransition.reset() })
+</script>
+
+<style>
+	.tasks-content { flex: 1; height: 0; padding-top: 12px; background-color: #f6faf5; box-sizing: border-box; }
+	.filter-panel { margin: 0 14px 10px; padding: 10px 0 6px; border: 1px solid #d8e6dc; border-radius: 18px; background-color: #f0f6f1; }
+	.filter-label { margin-left: 14px; color: #53675b; font-size: 12px; font-weight: 700; }
+	.filter-scroll { height: 50px; margin-top: 4px; white-space: nowrap; }
+	.filter-row { padding: 4px 12px 8px; flex-direction: row; }
+	.filter-pill { margin-right: 10px; padding: 9px 16px; border-radius: 18px; background-color: #e5eee7; }
+	.filter-active { background-color: #1f5b45; }
+	.filter-text { color: #53655b; font-size: 14px; }
+	.filter-text-active { color: #ffffff; font-size: 14px; }
+	.task-list { flex: 1; height: 0; }
+	.list-panel { margin: 0 14px; padding: 14px 14px 26px; border: 1px solid #d8e6dc; border-radius: 20px 20px 0 0; background-color: #f0f6f1; box-sizing: border-box; }
+	.task-item { margin-top: 12px; }
+	.task-meta { margin-top: 9px; }
+	.progress-row { margin-top: 15px; }
+</style>

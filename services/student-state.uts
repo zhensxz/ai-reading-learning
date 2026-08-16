@@ -1,0 +1,49 @@
+import type { Student } from '@/types/models.uts'
+
+const CURRENT_STUDENT_KEY = 'reading_current_student_id'
+const STUDENTS_CACHE_KEY = 'reading_students_cache'
+
+export function cacheStudents(students: Student[]) {
+	uni.setStorageSync(STUDENTS_CACHE_KEY, JSON.stringify(students))
+	const currentId = getCurrentStudentId()
+	if (currentId.length == 0) return
+	for (let i = 0; i < students.length; i++) {
+		if (students[i].id == currentId) return
+	}
+	uni.removeStorageSync(CURRENT_STUDENT_KEY)
+}
+
+export function getCachedStudents(): Student[] {
+	const raw = uni.getStorageSync(STUDENTS_CACHE_KEY) as string
+	if (raw == null || raw.length == 0) return new Array<Student>()
+	try {
+		return JSON.parse<Student[]>(raw)
+	} catch (error) {
+		return new Array<Student>()
+	}
+}
+
+export function getCurrentStudentId(): string {
+	const value = uni.getStorageSync(CURRENT_STUDENT_KEY) as string
+	return value == null ? '' : value
+}
+
+export function selectStudent(studentId: string): boolean {
+	const students = getCachedStudents()
+	for (let i = 0; i < students.length; i++) {
+		if (students[i].id == studentId) {
+			uni.setStorageSync(CURRENT_STUDENT_KEY, studentId)
+			return true
+		}
+	}
+	return false
+}
+
+export function getCurrentStudent(): Student | null {
+	const currentId = getCurrentStudentId()
+	const students = getCachedStudents()
+	for (let i = 0; i < students.length; i++) {
+		if (students[i].id == currentId) return students[i]
+	}
+	return null
+}

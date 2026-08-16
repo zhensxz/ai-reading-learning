@@ -1,0 +1,44 @@
+import { requestData, requestEmpty } from '@/api/http-client.uts'
+import type { ApiRequestController } from '@/api/http-client.uts'
+import type { LearnerProfileResponse, LoginResponse, RegisterResponse, SessionResponse, WechatLoginResponse } from '@/types/api-models.uts'
+
+export function loginRequest(phoneNumber: string, password: string, controller: ApiRequestController | null = null): Promise<LoginResponse> {
+	return requestData<LoginResponse>({ path: '/reading/auth/login', method: 'POST', data: {
+		phoneNumber: phoneNumber, password: password
+	}, authenticated: false, controller: controller })
+}
+
+export function sendRegistrationSmsRequest(phoneNumber: string, controller: ApiRequestController | null = null): Promise<void> {
+	return requestEmpty({ path: '/reading/auth/sms/register', method: 'POST', data: { phoneNumber: phoneNumber }, authenticated: false, controller: controller })
+}
+
+export function registerRequest(phoneNumber: string, smsCode: string, password: string, confirmPassword: string, controller: ApiRequestController | null = null): Promise<RegisterResponse> {
+	return requestData<RegisterResponse>({ path: '/reading/auth/register', method: 'POST', data: {
+		phoneNumber: phoneNumber, smsCode: smsCode, password: password, confirmPassword: confirmPassword
+	}, authenticated: false, controller: controller })
+}
+
+export function sessionRequest(controller: ApiRequestController | null = null): Promise<SessionResponse> {
+	return requestData<SessionResponse>({ path: '/reading/learner/session', method: 'GET', controller: controller })
+}
+
+export function profileRequest(controller: ApiRequestController | null = null): Promise<LearnerProfileResponse> {
+	// 启动恢复只读取轻量资料，使用较短超时避免弱网下长时间停留在启动页。
+	return requestData<LearnerProfileResponse>({ path: '/reading/learner/profile', method: 'GET', timeoutMs: 8000, controller: controller })
+}
+
+export function logoutRequest(controller: ApiRequestController | null = null): Promise<void> {
+	return requestEmpty({ path: '/reading/learner/logout', method: 'POST', controller: controller })
+}
+
+export function wechatLoginRequest(loginCode: string, controller: ApiRequestController | null = null): Promise<WechatLoginResponse> {
+	return requestData<WechatLoginResponse>({ path: '/reading/auth/wechat/login', method: 'POST', data: { loginCode: loginCode }, authenticated: false, controller: controller })
+}
+
+export function sendWechatBindSmsRequest(phoneNumber: string, controller: ApiRequestController | null = null): Promise<void> {
+	return requestEmpty({ path: '/reading/auth/sms/wechat-bind', method: 'POST', data: { phoneNumber: phoneNumber }, authenticated: false, controller: controller })
+}
+
+export function bindWechatPhoneRequest(data: UTSJSONObject, controller: ApiRequestController | null = null): Promise<LoginResponse> {
+	return requestData<LoginResponse>({ path: '/reading/auth/wechat/bind-phone', method: 'POST', data: data, authenticated: false, controller: controller })
+}

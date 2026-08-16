@@ -1,24 +1,19 @@
 <template>
-	<view>
-		<image class="logo" src="/static/logo.png"></image>
+	<view class="index-page">
 		<text class="title">{{title}}</text>
 	</view>
 </template>
 
 <script setup lang="uts">
-	const title = ref('Hello')
+	const title = ref('AI伴读')
 </script>
 
 <style>
-	.logo {
-		height: 100px;
-		width: 100px;
-		margin: 100px auto 25px auto;
-	}
-
+	.index-page { height: 100%; align-items: center; justify-content: center; background-color: #f4f9f3; }
 	.title {
-		font-size: 18px;
-		color: #8f8f94;
+		font-size: 32px;
+		font-weight: 700;
+		color: #173426;
 		text-align: center;
 	}
 </style>

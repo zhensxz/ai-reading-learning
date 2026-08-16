@@ -1,0 +1,128 @@
+<template>
+	<view class="app-page-shell tab-page-transition" :class="tabTransitionActive ? 'tab-page-transition-active' : ''" :style="tabTransitionStyle" @touchstart="handleTabTouchStart" @touchmove="handleTabTouchMove" @touchend="handleTabTouchEnd" @touchcancel="handleTabTouchCancel">
+		<StudentContextHeader title="工作台" :student="student" :show-back="false" :show-actions="true" :menu-reset-token="menuResetToken" />
+		<scroll-view class="app-page-scroll" scroll-y refresher-enabled :refresher-triggered="refreshing" @refresherrefresh="refresh" @touchstart.stop="handleTabTouchStart" @touchmove.stop="handleTabTouchMove" @touchend.stop="handleTabTouchEnd" @touchcancel.stop="handleTabTouchCancel">
+			<view class="page workbench-content">
+				<view v-if="student != null">
+					<view class="mode-strip"><text class="mode-strip-label">当前视图</text><text class="mode-pill">{{ mode == 'parent' ? '家长模式' : '学生模式' }}</text></view>
+
+					<view v-if="mode == 'parent'" class="module-panel">
+						<view class="module-header"><text class="module-title">孩子的学习概览</text></view>
+						<view class="card overview-card">
+							<text class="card-title">{{ pendingCount }} 项待完成任务</text>
+							<text class="muted overview-tip">成长统计接口尚未提供，当前仅展示真实任务进度。</text>
+							<button class="secondary-button" @click="goTasks">查看任务进度</button>
+						</view>
+					</view>
+
+					<view v-if="pendingTasks.length > 0" class="module-panel module-panel-action">
+						<view class="module-header"><text class="module-title">待完成任务</text><text class="module-note">{{ pendingTasks.length }} 项</text></view>
+						<view v-for="task in pendingTasks" :key="task.id" class="card task-card" @click="openTaskById(task.id)">
+							<view class="row-between">
+								<text class="card-title flex-1">{{ task.title }}</text>
+								<text class="badge badge-warn">{{ statusLabel(task.status) }}</text>
+							</view>
+							<text class="muted task-meta">{{ task.book }} · {{ task.chapter }}</text>
+							<text class="muted">截止 {{ task.deadline }}</text>
+						</view>
+					</view>
+
+					<view class="module-panel module-panel-feedback">
+						<view class="module-header"><text class="module-title">最近反馈</text></view>
+						<view class="card feedback-card"><text class="muted">AI 整体评价已接入，可从已完成任务的详情页查看生成进度和结果。</text><button class="secondary-button" @click="goTasks">查看任务</button></view>
+					</view>
+				</view>
+				<AppStateView v-else symbol="!" title="当前学生不可用" description="学生绑定可能已发生变化，请重新选择。" action="重新选择" @action="goSelect" />
+			</view>
+		</scroll-view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import AppStateView from '@/components/app-state-view/app-state-view.uvue'
+	import StudentContextHeader from '@/components/student-context-header/student-context-header.uvue'
+	import { ApiRequestController } from '@/api/http-client.uts'
+	import type { Student, TaskItem } from '@/types/models.uts'
+	import { getDisplayMode } from '@/api/mock-backend.uts'
+	import { listTasks, taskStatusLabel } from '@/services/reading-service.uts'
+	import { getCurrentStudent, getCurrentStudentId } from '@/services/student-state.uts'
+	import { apiErrorMessage, apiRecoveryAction } from '@/types/errors.uts'
+	import { getPreviousTabVisit, recordTabVisit, TabPageTransitionController, TabSwipeController } from '@/utils/tab-swipe.uts'
+
+	const student = ref<Student | null>(null)
+	const tasks = ref<TaskItem[]>([])
+	const mode = ref('student')
+	const refreshing = ref(false)
+	const menuResetToken = ref(0)
+	const loadController = new ApiRequestController()
+	let loadGeneration = 0
+	let loadedStudentId = ''
+	const tabSwipe = new TabSwipeController(0)
+	const tabTransitionStyle = ref('transform: translateX(0px); opacity: 1;')
+	const tabTransitionActive = ref(false)
+	const tabTransition = new TabPageTransitionController(0, (style: string, active: boolean) => {
+		tabTransitionStyle.value = style
+		tabTransitionActive.value = active
+	})
+
+	const pendingTasks = computed(() => tasks.value.filter((task) => task.status == 'TODO' || task.status == 'IN_PROGRESS' || task.status == 'UPCOMING'))
+	const pendingCount = computed(() => pendingTasks.value.length)
+
+	function statusLabel(status: string): string { return taskStatusLabel(status) }
+	async function load() {
+		loadGeneration += 1
+		const generation = loadGeneration
+		loadController.abortAll()
+		student.value = getCurrentStudent()
+		mode.value = getDisplayMode()
+		const studentId = getCurrentStudentId()
+		if (studentId.length == 0) { refreshing.value = false; return }
+		if (loadedStudentId != studentId) tasks.value = new Array<TaskItem>()
+		try {
+			const result = await listTasks(studentId, loadController)
+			if (generation != loadGeneration || getCurrentStudentId() != studentId) return
+			tasks.value = result
+			loadedStudentId = studentId
+		} catch (error) {
+			if (generation != loadGeneration) return
+			tasks.value = new Array<TaskItem>()
+			if (apiRecoveryAction(error as Error) == 'SELECT_STUDENT') {
+				goSelect()
+				return
+			}
+			uni.showToast({ title: apiErrorMessage(error as Error), icon: 'none' })
+		} finally {
+			if (generation == loadGeneration) refreshing.value = false
+		}
+	}
+	function refresh() { refreshing.value = true; load() }
+	function openTaskById(taskId: string) { uni.navigateTo({ url: '/pages/tasks/detail?taskId=' + taskId }) }
+	function goTasks() { uni.switchTab({ url: '/pages/tasks/index' }) }
+	function goSelect() { uni.navigateTo({ url: '/pages/student/select' }) }
+	function handleTabTouchStart(event: TouchEvent) { tabSwipe.start(event) }
+	function handleTabTouchMove(event: TouchEvent) { tabTransition.begin(tabSwipe.move(event), event) }
+	function handleTabTouchEnd(event: TouchEvent) { tabTransition.begin(tabSwipe.end(event), event) }
+	function handleTabTouchCancel(event: TouchEvent) { tabTransition.begin(tabSwipe.cancel(event), event) }
+	function handleSystemBack(): boolean | null {
+		const target = getPreviousTabVisit(0)
+		if (target == null) return null
+		menuResetToken.value += 1
+		tabSwipe.reset()
+		tabTransition.beginBack(target)
+		return true
+	}
+	onBackPress((): boolean | null => handleSystemBack())
+	onShow(() => { recordTabVisit(0); tabTransition.playEnter(); menuResetToken.value += 1; load() })
+	onHide(() => { loadGeneration += 1; loadController.abortAll(); refreshing.value = false; menuResetToken.value += 1; tabSwipe.reset(); tabTransition.reset() })
+</script>
+
+<style>
+	.workbench-content { height: auto; padding-top: 14px; }
+	.mode-strip { min-height: 38px; padding: 7px 10px 7px 13px; border: 1px solid #dce8df; border-radius: 14px; background-color: #fbfdfb; flex-direction: row; align-items: center; justify-content: space-between; box-sizing: border-box; }
+	.mode-strip-label { color: #6e7d74; font-size: 12px; }
+	.mode-pill { padding: 4px 9px; border-radius: 13px; background-color: #e7f2e9; color: #2f7049; font-size: 11px; font-weight: 700; }
+	.overview-card, .feedback-card { margin-top: 10px; }
+	.task-card { border-left: 4px solid #e3a42c; }
+	.task-meta { margin-top: 8px; }
+	.overview-tip { margin-top: 14px; }
+</style>

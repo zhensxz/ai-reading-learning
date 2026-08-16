@@ -1,23 +1,62 @@
-# ai-reading-learning
+# AI 伴读学习端
 
-AI reading learning app built with uni-app x.
+基于 uni-app x、Vue 3、UTS 和 UVue 开发的移动端学习应用。首发目标为 iOS App，业务结构兼顾后续 Android App 与微信小程序适配。
 
-## Project Structure
+## 当前真实接口实现
 
-- `App.uvue`: App entry component and global lifecycle hooks.
-- `main.uts`: Vue app bootstrap.
-- `pages.json`: Page routes and global navigation style.
-- `pages/index/index.uvue`: Home page.
-- `static/`: Static assets.
+- 真实手机号密码登录、Bearer Token、登录绑定快照和 `/reading/learner/profile` 启动恢复。
+- 已实现真实手机号注册接口；注册页暂保留明确标识的前端模拟流程，原因见下文。
+- 真实微信小程序登录、短信绑定手机号、绑定学生查询、学生解绑、多学生选择和退出登录。
+- 真实家长展示模式二级密码设置与验证。
+- 真实任务列表、任务详情和服务端“下一题”推进接口。
+- 真实答案提交、持久化 UUID 幂等重试、逐题评价和有限轮询。
+- 真实 AI 整体评价状态轮询和结果展示。
+- 统一处理请求配置、响应解包、HTTP/业务/协议/网络/超时错误、业务恢复动作和 401 会话失效。
+- 真实接口默认地址位于 `config/runtime.uts`。
 
-## Development
+上述能力均按 `doc/接口说明/3.学生端接口说明v2.md` 的正式契约接入，不会在真实请求失败时自动回退 Mock。能否完成 HTTP 联调取决于后端、Redis、公网端口和设备明文 HTTP 策略当前是否可用。
 
-Open this project with HBuilderX or the uni-app x toolchain, then run it for the target platform from the IDE.
+当前配置仍使用开发阶段的公网 HTTP 联调地址，而 v2 文档给出的默认基础地址是本机 `http://127.0.0.1:8080`。运行地址属于环境配置，未随契约升级自动改动；正式环境必须改为 HTTPS。
 
-## Git
+后端已经提供手机号注册接口，但文档明确说明当前短信供应商为 `mock`，验证码不会发送到真实手机，也不会通过接口或日志返回。因此真实注册请求已在 API 和 service 层实现，注册页面仍按此前产品要求保留为明确标识的本地模拟流程；短信供应商可实际送达后再切换页面调用，不应在现阶段伪装成可用的真实注册。找回密码、成长统计等未定义能力仍隐藏或明确提示未开放。
 
-```bash
-git status
-git add .
-git commit -m "Initial commit"
-```
+## 本地演示代码
+
+`api/mock-backend.uts` 与部分旧页面仍保留用于历史 UI 参考，但当前登录、学生、任务和答题主流程固定调用真实接口。`USE_MOCK_API` 只控制少数未纳入真实主流程的旧入口，不是完整的 Mock/真实后端切换开关。
+
+- 演示账号：`13800138000`
+- 演示密码：`123456`
+- 短信验证码：任意 6 位，界面提示使用 `123456`
+- 学生绑定码：`READ2026`、`BOOK2026`
+- 二级密码：演示环境接受 4—12 位数字
+
+本地演示不会保存登录密码、短信验证码或二级密码明文。它不能替代后端鉴权、学生数据授权和答案幂等校验。
+
+## 运行
+
+1. 使用 HBuilderX 打开仓库根目录。
+2. 确认项目类型被识别为 uni-app x。
+3. 选择“运行到 iOS App 基座”或需要验证的其他目标平台。
+4. 确认联调服务器可达，并使用后端提供的测试账号登录。
+
+微信快捷登录仅在微信小程序构建中显示；真实联调前还必须在 `manifest.json` 配置与后端 `READING_WECHAT_APP_ID` 一致的学生端小程序 AppID。
+
+本机已知 HBuilderX 路径：`C:\Downs\HBuilder\HBuilder X`。
+
+## 关键目录
+
+- `api/`：真实 HTTP Client 与认证、学生、任务、答题接口。
+- `services/`：会话、学生状态、DTO 映射和答案幂等存储。
+- `types/`：学生、任务、题目、答案和报告模型。
+- `components/`：通用状态和评分展示组件。
+- `pages/`：启动、认证、绑定、首页、任务、成长和账号页面。
+- `utils/`：导航等公共能力。
+- `doc/指导文档/`：产品规划与实施清单。
+
+## 联调时需要确认
+
+- 使用文档测试账号 `13856628888` / `Reading123`；用户 ID 为 `105`，当前没有绑定学生，需要教师端先生成一次性绑定码。
+- Token 由服务端滑动续期，客户端以受保护接口返回 401 作为会话失效依据，不按初始 `expiresIn` 强制退出。
+- 文字答案最大 10000 字；逐题和整体评价都可能异步生成，前端按有限次数轮询。
+- 学生端没有单独交卷、重新评价或按 `requestId` 查询提交结果的接口；网络失败时复用本地持久化的同一 `requestId` 重试提交。
+- 公网联调地址当前为 HTTP，仅用于无真实用户数据的开发环境，正式环境必须使用 HTTPS。

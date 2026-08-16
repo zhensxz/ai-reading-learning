@@ -1,0 +1,169 @@
+<template>
+	<view class="app-page-shell summary-page">
+		<StudentContextHeader title="整体评价状态" :student="student" :show-back="true" :show-actions="false" :menu-reset-token="0" />
+		<view v-if="loading" class="state-wrap"><view class="card"><text class="muted">正在查询 AI 整体评价…</text></view></view>
+		<AppStateView v-else-if="loadError.length > 0" symbol="!" title="整体评价暂不可用" :description="loadError" action="重新查询" @action="retry" />
+		<scroll-view v-else-if="task != null" class="summary-scroll" scroll-y>
+			<view class="summary-content">
+				<view class="completion-pill"><text class="completion-pill-copy">✓ {{ task.answeredCount }} 道回答已安全保存</text></view>
+				<view class="card summary-card">
+					<text class="status-label">{{ statusLabel }}</text>
+					<text class="summary-title">{{ statusTitle }}</text>
+					<text class="muted status-copy">{{ statusDescription }}</text>
+					<button v-if="canRetry" class="primary-button" @click="startPolling">重新查询整体评价</button>
+				</view>
+				<view class="safe-note"><text class="safe-note-title">可以放心离开</text><text class="safe-note-copy">整体评价由后端异步生成，不会影响已经保存的答案和逐题评价。</text></view>
+			</view>
+		</scroll-view>
+		<AppStateView v-else symbol="!" title="任务状态不可用" description="请返回任务列表刷新后重试。" action="返回任务列表" @action="goTasks" />
+		<view v-if="!loading" class="summary-actions"><button class="secondary-button" @click="goTasks">返回任务列表</button><view :style="'height:' + safeBottom + 'px'"></view></view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import AppStateView from '@/components/app-state-view/app-state-view.uvue'
+	import StudentContextHeader from '@/components/student-context-header/student-context-header.uvue'
+	import { ApiRequestController } from '@/api/http-client.uts'
+	import type { ReadingTaskSummary, Student, TaskItem } from '@/types/models.uts'
+	import { getTaskDetail, getTaskSummary } from '@/services/reading-service.uts'
+	import { getCurrentStudent, getCurrentStudentId } from '@/services/student-state.uts'
+	import { apiErrorMessage } from '@/types/errors.uts'
+	import { getSafeBottomInset } from '@/utils/device.uts'
+
+	const taskId = ref('')
+	const studentId = ref('')
+	const student = ref<Student | null>(null)
+	const task = ref<TaskItem | null>(null)
+	const summary = ref<ReadingTaskSummary | null>(null)
+	const loading = ref(false)
+	const loadError = ref('')
+	const pollStopped = ref(false)
+	const safeBottom = getSafeBottomInset()
+	let timer = 0
+	let pollCount = 0
+	let pollGeneration = 0
+	let detailGeneration = 0
+	let pageVisible = false
+	const summaryController = new ApiRequestController()
+	const detailController = new ApiRequestController()
+
+	const statusLabel = computed(() => summary.value == null ? '等待查询' : summary.value.summaryStatus)
+	const statusTitle = computed(() => {
+		if (summary.value == null) return '正在获取整体评价状态'
+		if (summary.value.summaryStatus == 'FAILED') return '整体评价生成失败'
+		if (summary.value.summaryStatus == 'NOT_READY') return '正在等待逐题评价完成'
+		if (pollStopped.value) return '整体评价仍在生成'
+		return '正在生成 AI 整体评价'
+	})
+	const statusDescription = computed(() => {
+		if (summary.value != null && summary.value.summaryStatus == 'FAILED') return '答案和逐题评价均已保存。后台当前未能生成整体评价，可稍后重新查询。'
+		if (pollStopped.value) return '已停止自动查询，可稍后回来或手动重新查询。'
+		return '前端每 5 秒查询一次，达到 10 次后停止自动查询。'
+	})
+	const canRetry = computed(() => pollStopped.value || (summary.value != null && summary.value.summaryStatus == 'FAILED'))
+
+	function clearPollTimer() { if (timer != 0) clearTimeout(timer); timer = 0 }
+	function stopPolling() {
+		pollGeneration += 1
+		clearPollTimer()
+		summaryController.abortAll()
+		loading.value = false
+	}
+
+	async function querySummary(generation: number, requestedStudentId: string, requestedTaskId: string) {
+		clearPollTimer()
+		if (!pageVisible || generation != pollGeneration) return
+		summaryController.abortAll()
+		if (requestedStudentId.length == 0 || requestedTaskId.length == 0) { loadError.value = '学生或任务信息不完整'; loading.value = false; return }
+		try {
+			const result = await getTaskSummary(requestedStudentId, requestedTaskId, summaryController)
+			if (!pageVisible || generation != pollGeneration || studentId.value != requestedStudentId || taskId.value != requestedTaskId) return
+			summary.value = result
+			loadError.value = ''
+			if (result.summaryStatus == 'COMPLETED') { uni.redirectTo({ url: '/pages/tasks/report-real?taskId=' + requestedTaskId }); return }
+			if (result.summaryStatus == 'FAILED') return
+			pollCount += 1
+			if (pollCount >= 10) { pollStopped.value = true; return }
+			timer = setTimeout(() => {
+				if (pageVisible && generation == pollGeneration) querySummary(generation, requestedStudentId, requestedTaskId)
+			}, 5000)
+		} catch (error) {
+			if (!pageVisible || generation != pollGeneration) return
+			loadError.value = apiErrorMessage(error as Error)
+		} finally { if (pageVisible && generation == pollGeneration) loading.value = false }
+	}
+
+	function startPolling() {
+		stopPolling()
+		if (!pageVisible) return
+		pollCount = 0
+		pollStopped.value = false
+		loadError.value = ''
+		loading.value = true
+		const generation = pollGeneration
+		querySummary(generation, studentId.value, taskId.value)
+	}
+	function goTasks() { uni.switchTab({ url: '/pages/tasks/index' }) }
+	function retry() {
+		if (getCurrentStudentId() != studentId.value) { goTasks(); return }
+		if (task.value == null) initialize()
+		else startPolling()
+	}
+
+	async function initialize() {
+		detailGeneration += 1
+		const generation = detailGeneration
+		detailController.abortAll()
+		student.value = getCurrentStudent()
+		const requestedStudentId = studentId.value
+		const requestedTaskId = taskId.value
+		if (requestedTaskId.length == 0 || requestedStudentId.length == 0) { loadError.value = '学生或任务信息不完整'; return }
+		try {
+			const result = await getTaskDetail(requestedStudentId, requestedTaskId, detailController)
+			if (!pageVisible || generation != detailGeneration || studentId.value != requestedStudentId || taskId.value != requestedTaskId) return
+			task.value = result
+		}
+		catch (error) {
+			if (!pageVisible || generation != detailGeneration) return
+			loadError.value = apiErrorMessage(error as Error)
+			return
+		}
+		startPolling()
+	}
+
+	onLoad((options) => {
+		taskId.value = options['taskId'] ?? ''
+		studentId.value = getCurrentStudentId()
+	})
+	onShow(() => {
+		pageVisible = true
+		student.value = getCurrentStudent()
+		if (getCurrentStudentId() != studentId.value) {
+			stopPolling()
+			task.value = null
+			loadError.value = '当前学生已切换，请返回任务列表重新进入。'
+			return
+		}
+		if (task.value == null) initialize()
+		else if (summary.value == null || (summary.value.summaryStatus != 'COMPLETED' && summary.value.summaryStatus != 'FAILED' && timer == 0)) startPolling()
+	})
+	onHide(() => { pageVisible = false; detailGeneration += 1; detailController.abortAll(); stopPolling() })
+	onUnload(() => { pageVisible = false; detailGeneration += 1; detailController.abortAll(); stopPolling() })
+</script>
+
+<style>
+	.summary-page { height: 100%; background-color: #f6faf5; }
+	.state-wrap { flex: 1; height: 0; padding: 18px; justify-content: center; box-sizing: border-box; }
+	.summary-scroll { flex: 1; height: 0; }
+	.summary-content { padding: 24px 18px 140px; box-sizing: border-box; }
+	.completion-pill { align-self: center; margin-bottom: 18px; padding: 7px 12px; border-radius: 16px; background-color: #e3f1df; }
+	.completion-pill-copy { color: #2f7049; font-size: 12px; font-weight: 700; }
+	.summary-card { align-items: center; text-align: center; }
+	.status-label { color: #2f7049; font-size: 12px; font-weight: 700; }
+	.summary-title { margin-top: 10px; color: #173428; font-size: 21px; font-weight: 700; }
+	.status-copy { margin-top: 8px; text-align: center; }
+	.safe-note { margin-top: 16px; padding: 14px; border-radius: 14px; background-color: #eef3ef; }
+	.safe-note-title { color: #496153; font-size: 13px; font-weight: 700; }
+	.safe-note-copy { margin-top: 4px; color: #708078; font-size: 12px; line-height: 19px; }
+	.summary-actions { padding: 10px 18px 8px; border-top: 1px solid #dce7df; background-color: #fbfdfb; }
+</style>

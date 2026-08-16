@@ -1,0 +1,102 @@
+<template>
+	<view class="app-page-shell">
+		<StudentContextHeader title="绑定学生" :student="student" :show-back="true" :show-actions="false" :menu-reset-token="0" />
+		<scroll-view class="app-page-scroll" scroll-y>
+			<view class="page subpage-content">
+		<text class="muted">扫描教师提供的二维码，或输入一次性绑定码。</text>
+		<view class="module-panel bind-panel"><view class="module-header"><text class="module-title">扫码绑定</text></view><view class="card scan-card" @click="scan">
+			<image class="scan-image" src="/static/erweima.png" mode="aspectFit"></image>
+			<view class="flex-1">
+				<text class="card-title">扫描二维码</text>
+				<text class="muted">需要使用相机权限</text>
+			</view>
+			<text class="link">开始扫描</text>
+		</view></view>
+		<view class="module-panel bind-panel"><view class="module-header"><text class="module-title">手动输入</text></view>
+		<view class="card bind-card">
+			<input v-model="code" class="input bind-input" maxlength="20" placeholder="请输入绑定码" />
+			<text class="muted">绑定码通常由字母和数字组成，请按教师提供的内容完整输入。</text>
+			<button class="primary-button" :disabled="loading" @click="validateCode">{{ loading ? '绑定中…' : '确认绑定' }}</button>
+		</view>
+		</view>
+			</view>
+		</scroll-view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import StudentContextHeader from '@/components/student-context-header/student-context-header.uvue'
+	import { ApiRequestController } from '@/api/http-client.uts'
+	import type { Student } from '@/types/models.uts'
+	import { bindStudent } from '@/services/reading-service.uts'
+	import { getCurrentStudent, selectStudent } from '@/services/student-state.uts'
+	import { apiErrorMessage } from '@/types/errors.uts'
+	const code = ref('')
+	const loading = ref(false)
+	const student = ref<Student | null>(null)
+	const bindController = new ApiRequestController()
+	let bindGeneration = 0
+
+	async function performBind(bindCode: string) {
+		if (loading.value) return
+		bindGeneration += 1
+		const generation = bindGeneration
+		bindController.abortAll()
+		loading.value = true
+		try {
+			const students = await bindStudent(bindCode, bindController)
+			if (generation != bindGeneration) return
+			if (students.length == 1) {
+				selectStudent(students[0].id)
+				uni.switchTab({ url: '/pages/home/index' })
+			} else {
+				uni.reLaunch({ url: '/pages/student/select' })
+			}
+		} catch (error) {
+			if (generation != bindGeneration) return
+			uni.showToast({ title: apiErrorMessage(error as Error), icon: 'none' })
+		} finally {
+			if (generation == bindGeneration) loading.value = false
+		}
+	}
+
+	function validateCode() {
+		if (loading.value) return
+		if (code.value.trim().length == 0) {
+			uni.showToast({ title: '请输入绑定码', icon: 'none' })
+			return
+		}
+		uni.showModal({
+			title: '确认绑定学生？',
+			content: '当前后端不提供绑定前学生预览。确认后该一次性绑定码将被使用。',
+			confirmText: '确认绑定',
+			success: (result) => { if (result.confirm) performBind(code.value.trim()) }
+		})
+	}
+
+	function scan() {
+		if (loading.value) return
+		uni.scanCode({
+			success: (result) => {
+				code.value = result.result
+				validateCode()
+			},
+			fail: () => {
+				uni.showToast({ title: '未能扫码，请检查相机权限或手动输入', icon: 'none' })
+			}
+		})
+	}
+	onLoad((options) => { student.value = getCurrentStudent(); if ((options['scan'] ?? '') == '1') setTimeout(() => scan(), 180) })
+	onShow(() => { student.value = getCurrentStudent() })
+	onHide(() => { bindGeneration += 1; bindController.abortAll(); loading.value = false })
+	onUnload(() => { bindGeneration += 1; bindController.abortAll(); loading.value = false })
+</script>
+
+<style>
+	.subpage-content { height: auto; padding-top: 16px; }
+	.bind-panel { margin-top: 16px; }
+	.bind-card { margin-top: 10px; }
+	.scan-card { flex-direction: row; align-items: center; }
+	.scan-image { width: 58px; height: 58px; margin-right: 14px; }
+	.bind-input { letter-spacing: 2px; }
+</style>

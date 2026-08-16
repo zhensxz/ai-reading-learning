@@ -1,0 +1,1093 @@
+<template>
+	<view class="app-page-shell answer-page">
+		<StudentContextHeader title="AI 伴读对话" :student="student" :show-back="true" :show-actions="false" :menu-reset-token="0" />
+
+		<view class="conversation-header">
+			<view class="conversation-identity flex-1">
+				<view class="online-dot"></view>
+				<view class="flex-1">
+					<text class="conversation-title">{{ taskTitle }}</text>
+					<text class="conversation-subtitle">{{ conversationSubtitle }}</text>
+				</view>
+			</view>
+			<text v-if="question != null" class="progress-pill">{{ taskProgressText }}</text>
+			<text v-else-if="completed" class="progress-pill progress-complete">已完成</text>
+		</view>
+
+		<scroll-view class="answer-scroll" scroll-y scroll-with-animation :scroll-top="conversationScrollTop">
+			<view class="chat-content" :class="composerVisible ? 'chat-content-with-composer' : ''">
+				<view class="message-row ai-row">
+					<view class="ai-avatar">
+						<view class="avatar-leaf avatar-leaf-left"></view>
+						<view class="avatar-leaf avatar-leaf-right"></view>
+						<view class="avatar-stem"></view>
+					</view>
+					<view class="message-stack">
+						<text class="message-sender">AI 伴读</text>
+						<view class="message-bubble ai-bubble intro-bubble">
+							<text class="bubble-copy">你好，{{ studentName }}。我们一起完成“{{ taskTitle }}”。我会逐题提问，并在每次回答后给你反馈。</text>
+						</view>
+					</view>
+				</view>
+
+				<template v-for="turn in conversationTurns" :key="'turn-' + turn.question.id">
+					<view class="message-row ai-row">
+						<view class="ai-avatar small-avatar"><text class="avatar-ai-text">AI</text></view>
+						<view class="message-stack">
+							<text class="message-sender">AI 伴读 · 第 {{ turn.question.sortNo }} 题</text>
+							<view class="message-bubble ai-bubble history-question-bubble">
+								<text class="question-meta">{{ turn.question.typeLabel }} · {{ turn.question.totalScore }} 分</text>
+								<text class="question-copy">{{ turn.question.prompt }}</text>
+							</view>
+						</view>
+					</view>
+
+					<view class="message-row user-row">
+						<view class="message-stack user-stack">
+							<text class="message-sender user-sender">我的回答</text>
+							<view class="message-bubble user-bubble">
+								<text class="user-bubble-copy">{{ turn.answerText }}</text>
+							</view>
+						</view>
+						<view class="user-avatar"><text class="user-avatar-text">我</text></view>
+					</view>
+
+					<view class="message-row ai-row">
+						<view class="ai-avatar small-avatar"><text class="avatar-ai-text">AI</text></view>
+						<view class="message-stack">
+							<text class="message-sender">本题反馈</text>
+							<view class="message-bubble evaluation-bubble" :class="evaluationToneClass(turn.evaluation)">
+								<view class="evaluation-heading">
+									<text class="evaluation-title">{{ evaluationTitle(turn.evaluation) }}</text>
+									<text v-if="turn.evaluation.score != null" class="evaluation-score">{{ turn.evaluation.score }}/{{ turn.evaluation.totalScore }} 分</text>
+								</view>
+								<text class="evaluation-copy">{{ evaluationPrimaryText(turn.evaluation) }}</text>
+								<view v-if="hasSuggestionFor(turn.evaluation)" class="feedback-section">
+									<text class="feedback-caption">接下来可以这样做</text>
+									<text class="evaluation-copy">{{ turn.evaluation.suggestion }}</text>
+								</view>
+							</view>
+						</view>
+					</view>
+				</template>
+
+				<view v-if="loading" class="message-row ai-row">
+					<view class="ai-avatar small-avatar"><text class="avatar-ai-text">AI</text></view>
+					<view class="message-stack">
+						<text class="message-sender">AI 伴读</text>
+						<view class="message-bubble ai-bubble typing-bubble">
+							<view class="typing-dots">
+								<view class="typing-dot"></view>
+								<view class="typing-dot typing-dot-middle"></view>
+								<view class="typing-dot"></view>
+							</view>
+							<text class="typing-copy">正在准备下一道题…</text>
+						</view>
+					</view>
+				</view>
+
+				<view v-else-if="loadError.length > 0" class="message-row ai-row">
+					<view class="ai-avatar small-avatar"><text class="avatar-ai-text">AI</text></view>
+					<view class="message-stack">
+						<text class="message-sender">AI 伴读</text>
+						<view class="message-bubble system-bubble">
+							<text class="system-title">题目暂时没有加载成功</text>
+							<text class="system-copy">{{ loadError }}</text>
+							<button class="bubble-action" @click="loadNextQuestion">重新加载</button>
+						</view>
+					</view>
+				</view>
+
+				<template v-else-if="question != null">
+					<view class="message-row ai-row">
+						<view class="ai-avatar"><text class="avatar-question-number">{{ question.sortNo }}</text></view>
+						<view class="message-stack">
+							<text class="message-sender">AI 伴读 · 第 {{ question.sortNo }} 题</text>
+							<view class="message-bubble ai-bubble question-bubble">
+								<view class="question-label-row">
+									<text class="question-meta">{{ question.typeLabel }}</text>
+									<text class="question-score">{{ question.totalScore }} 分</text>
+								</view>
+								<text class="question-copy current-question-copy">{{ question.prompt }}</text>
+
+								<view v-if="isChoiceQuestion" class="option-list">
+									<view v-for="option in question.options" :key="option.key" class="chat-option" :class="optionClass(option.key)" @click="toggleOption(option.key)">
+										<view class="option-key"><text class="option-key-text">{{ option.key }}</text></view>
+										<text class="option-text flex-1">{{ option.text }}</text>
+										<text v-if="isCorrectOption(option.key)" class="correct-mark">✓</text>
+										<view v-else-if="selectedOptionKeys.indexOf(option.key) >= 0" class="selected-mark"><text class="selected-mark-text">✓</text></view>
+									</view>
+								</view>
+								<text v-else-if="!inputLocked" class="input-guidance">{{ answerGuidance }}</text>
+							</view>
+						</view>
+					</view>
+
+					<view v-if="submittedAnswerText.length > 0" class="message-row user-row">
+						<view class="message-stack user-stack">
+							<text class="message-sender user-sender">我的回答</text>
+							<view class="message-bubble user-bubble">
+								<text class="user-bubble-copy">{{ submittedAnswerText }}</text>
+								<text class="user-message-state">{{ submitting ? '正在发送…' : '已发送' }}</text>
+							</view>
+						</view>
+						<view class="user-avatar"><text class="user-avatar-text">我</text></view>
+					</view>
+
+					<view v-if="submitting" class="message-row ai-row">
+						<view class="ai-avatar small-avatar"><text class="avatar-ai-text">AI</text></view>
+						<view class="message-stack">
+							<text class="message-sender">AI 伴读</text>
+							<view class="message-bubble ai-bubble typing-bubble">
+								<view class="typing-dots">
+									<view class="typing-dot"></view>
+									<view class="typing-dot typing-dot-middle"></view>
+									<view class="typing-dot"></view>
+								</view>
+								<text class="typing-copy">正在确认你的回答…</text>
+							</view>
+						</view>
+					</view>
+
+					<view v-else-if="pending != null && evaluation == null && !awaitingEvaluation" class="message-row ai-row">
+						<view class="ai-avatar small-avatar"><text class="avatar-ai-text">AI</text></view>
+						<view class="message-stack">
+							<text class="message-sender">发送状态</text>
+							<view class="message-bubble system-bubble">
+								<text class="system-title">暂时无法确认发送结果</text>
+								<text class="system-copy">答案和原请求编号已经安全保存在本机。再次确认会发送完全相同的回答，不会重复生成编号。</text>
+								<button class="bubble-action" :disabled="submitting" @click="submitSavedAnswer">使用原编号确认</button>
+							</view>
+						</view>
+					</view>
+
+					<view v-if="awaitingEvaluation && evaluation == null" class="message-row ai-row">
+						<view class="ai-avatar small-avatar"><text class="avatar-ai-text">AI</text></view>
+						<view class="message-stack">
+							<text class="message-sender">AI 伴读</text>
+							<view class="message-bubble ai-bubble typing-bubble">
+								<view class="typing-dots">
+									<view class="typing-dot"></view>
+									<view class="typing-dot typing-dot-middle"></view>
+									<view class="typing-dot"></view>
+								</view>
+								<text class="typing-copy">回答已经保存，正在获取本题评价…</text>
+								<button v-if="pollStopped" class="bubble-action bubble-action-soft" @click="queryEvaluation">重新查询</button>
+							</view>
+						</view>
+					</view>
+
+					<view v-if="evaluation != null" class="message-row ai-row">
+						<view class="ai-avatar small-avatar"><text class="avatar-ai-text">AI</text></view>
+						<view class="message-stack">
+							<text class="message-sender">本题反馈</text>
+							<view class="message-bubble evaluation-bubble" :class="evaluationToneClass(evaluation)">
+								<view class="evaluation-heading">
+									<text class="evaluation-title">{{ evaluationTitle(evaluation) }}</text>
+									<text v-if="evaluation.score != null" class="evaluation-score">{{ evaluation.score }}/{{ evaluation.totalScore }} 分</text>
+								</view>
+								<text class="evaluation-copy">{{ evaluationPrimaryText(evaluation) }}</text>
+
+								<view v-if="evaluation.dimensionScores.length > 0" class="dimension-list">
+									<view v-for="item in evaluation.dimensionScores" :key="item.code" class="dimension-item">
+										<view class="dimension-heading">
+											<text class="dimension-name">{{ item.name }}</text>
+											<text class="dimension-score">{{ item.score }}/{{ item.maxScore }}</text>
+										</view>
+										<text class="dimension-comment">{{ item.comment }}</text>
+									</view>
+								</view>
+
+								<view v-if="hasAnalysisFor(evaluation)" class="feedback-section">
+									<text class="feedback-caption">题目解析</text>
+									<text class="evaluation-copy">{{ evaluation.analysis }}</text>
+								</view>
+								<view v-if="hasSuggestionFor(evaluation)" class="feedback-section">
+									<text class="feedback-caption">接下来可以这样做</text>
+									<text class="evaluation-copy">{{ evaluation.suggestion }}</text>
+								</view>
+
+								<button v-if="pollStopped && !canContinue" class="bubble-action bubble-action-soft" @click="queryEvaluation">重新查询评价</button>
+								<button v-if="canContinue" class="bubble-action continue-action" @click="loadNextQuestion">继续下一题</button>
+							</view>
+						</view>
+					</view>
+				</template>
+
+				<template v-if="completed">
+					<view class="message-row ai-row final-message-row">
+						<view class="ai-avatar final-avatar"><text class="final-avatar-text">总</text></view>
+						<view class="message-stack">
+							<text class="message-sender">AI 伴读 · 最终总评价</text>
+							<view class="message-bubble final-summary-bubble" :class="summaryToneClass">
+								<template v-if="summaryReady && finalSummary != null">
+									<view class="evaluation-heading">
+										<text class="evaluation-title">这次阅读完成了</text>
+										<text v-if="finalSummary.totalScore != null" class="evaluation-score">{{ finalScoreText }}</text>
+									</view>
+									<text class="evaluation-copy">{{ finalSummaryText }}</text>
+
+									<view v-if="finalSummary.strengths.length > 0" class="feedback-section">
+										<text class="feedback-caption">你做得好的地方</text>
+										<view v-for="(item, index) in finalSummary.strengths" :key="'final-strength-' + index" class="summary-list-item">
+											<text class="summary-list-mark">✓</text>
+											<text class="evaluation-copy flex-1">{{ item }}</text>
+										</view>
+									</view>
+
+									<view v-if="finalSummary.improvements.length > 0" class="feedback-section">
+										<text class="feedback-caption">下一次可以更进一步</text>
+										<view v-for="(item, index) in finalSummary.improvements" :key="'final-improvement-' + index" class="summary-list-item">
+											<text class="summary-list-number">{{ index + 1 }}</text>
+											<text class="evaluation-copy flex-1">{{ item }}</text>
+										</view>
+									</view>
+									<button v-if="!demoMode" class="bubble-action continue-action" @click="openSummary">查看完整报告</button>
+								</template>
+
+								<template v-else-if="finalSummary != null && finalSummary.summaryStatus == 'FAILED'">
+									<text class="evaluation-title">总评价暂时生成失败</text>
+									<text class="evaluation-copy final-pending-copy">你的每道回答都已经保存，不会丢失。可以稍后重新查询总评价。</text>
+									<button class="bubble-action bubble-action-soft" @click="startSummaryPolling">重新查询</button>
+								</template>
+
+								<template v-else>
+									<view class="typing-dots">
+										<view class="typing-dot"></view>
+										<view class="typing-dot typing-dot-middle"></view>
+										<view class="typing-dot"></view>
+									</view>
+									<text class="evaluation-title final-wait-title">正在整理这次阅读的总评价</text>
+									<text class="evaluation-copy final-pending-copy">{{ finalSummaryStatusText }}</text>
+									<button v-if="summaryPollStopped || finalSummaryError.length > 0" class="bubble-action bubble-action-soft" @click="startSummaryPolling">重新查询</button>
+								</template>
+							</view>
+						</view>
+					</view>
+
+					<view class="completed-actions">
+						<button class="quiet-action" @click="goTasks">{{ returnActionText }}</button>
+					</view>
+				</template>
+			</view>
+		</scroll-view>
+
+		<view v-if="composerVisible" class="chat-composer">
+			<view v-if="isChoiceQuestion" class="choice-composer-row">
+				<view class="choice-selection flex-1">
+					<text class="composer-caption">已选择</text>
+					<text class="choice-selection-copy">{{ selectedChoicePreview }}</text>
+				</view>
+				<button class="send-message-button" :disabled="!canSubmit || submitting" @click="confirmSubmit"><text class="send-message-text">发送</text></button>
+			</view>
+			<view v-else class="text-composer-row">
+				<textarea v-model="textAnswer" class="chat-input" maxlength="10000" :placeholder="answerPlaceholder" :disabled="inputLocked" @input="saveDraft" />
+				<button class="send-icon-button" :disabled="!canSubmit || submitting" @click="confirmSubmit"><text class="send-arrow">↑</text></button>
+			</view>
+			<text class="composer-note">发送前请检查回答，每道题只能成功提交一次</text>
+			<view :style="'height:' + safeBottom + 'px'"></view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { ApiRequestController } from '@/api/http-client.uts'
+	import StudentContextHeader from '@/components/student-context-header/student-context-header.uvue'
+	import type { ReadingAnswerEvaluation, ReadingQuestion, ReadingTaskSummary, Student, TaskItem } from '@/types/models.uts'
+	import { getNextQuestion, getReadingEvaluation, getTaskDetail, getTaskSummary, submitReadingAnswer } from '@/services/reading-service.uts'
+	import { getCurrentStudent, getCurrentStudentId } from '@/services/student-state.uts'
+	import { apiErrorMessage, apiRecoveryAction } from '@/types/errors.uts'
+	import type { PendingAnswerRequest } from '@/services/answer-request-service.uts'
+	import { clearAnswerDraft, clearPendingAnswer, createUuid, getActivePendingAnswer, getAnswerDraft, getPendingAnswer, saveAnswerDraft, savePendingAnswer } from '@/services/answer-request-service.uts'
+	import { getSafeBottomInset } from '@/utils/device.uts'
+
+	type ConversationTurn = {
+		question: ReadingQuestion,
+		answerText: string,
+		evaluation: ReadingAnswerEvaluation
+	}
+
+	const taskId = ref('')
+	const studentId = ref('')
+	const demoMode = ref(false)
+	const student = ref<Student | null>(null)
+	const task = ref<TaskItem | null>(null)
+	const question = ref<ReadingQuestion | null>(null)
+	const evaluation = ref<ReadingAnswerEvaluation | null>(null)
+	const pending = ref<PendingAnswerRequest | null>(null)
+	const selectedOptionKeys = ref<string[]>([])
+	const textAnswer = ref('')
+	const submittedAnswerText = ref('')
+	const conversationTurns = ref<ConversationTurn[]>([])
+	const loading = ref(false)
+	const submitting = ref(false)
+	const confirmingSubmit = ref(false)
+	const evaluationQuerying = ref(false)
+	const summaryQuerying = ref(false)
+	const awaitingEvaluation = ref(false)
+	const completed = ref(false)
+	const loadError = ref('')
+	const pollStopped = ref(false)
+	const finalSummary = ref<ReadingTaskSummary | null>(null)
+	const finalSummaryError = ref('')
+	const summaryPollStopped = ref(false)
+	const conversationScrollTop = ref(0)
+	const safeBottom = getSafeBottomInset()
+	let pollTimer = 0
+	let pollCount = 0
+	let summaryTimer = 0
+	let summaryPollCount = 0
+	let lifecycleGeneration = 0
+	let detailGeneration = 0
+	let nextGeneration = 0
+	let submitGeneration = 0
+	let evaluationGeneration = 0
+	let summaryGeneration = 0
+	let pageActive = false
+	let initializing = false
+	const detailController = new ApiRequestController()
+	const nextController = new ApiRequestController()
+	const submitController = new ApiRequestController()
+	const evaluationController = new ApiRequestController()
+	const summaryController = new ApiRequestController()
+
+	const taskTitle = computed(() => task.value == null ? '阅读问答' : task.value.title)
+	const studentName = computed(() => student.value == null || student.value.name.length == 0 ? '同学' : student.value.name)
+	const conversationSubtitle = computed(() => demoMode.value ? '本地演示 · 随机生成一次完整问答' : 'AI 伴读在线 · 回答发送后不能修改')
+	const returnActionText = computed(() => demoMode.value ? '返回我的' : '返回任务列表')
+	const isChoiceQuestion = computed(() => question.value != null && (question.value.type == 'SINGLE_CHOICE' || question.value.type == 'MULTIPLE_CHOICE'))
+	const inputLocked = computed(() => pending.value != null || evaluation.value != null || awaitingEvaluation.value || submitting.value || confirmingSubmit.value)
+	const composerVisible = computed(() => question.value != null && evaluation.value == null && pending.value == null && !awaitingEvaluation.value && !submitting.value && !completed.value)
+	const canSubmit = computed(() => {
+		if (question.value == null || inputLocked.value) return false
+		if (isChoiceQuestion.value) return selectedOptionKeys.value.length > 0
+		return textAnswer.value.trim().length > 0
+	})
+	const canContinue = computed(() => evaluation.value != null && (evaluation.value.answerStatus == 'EVALUATED' || evaluation.value.answerStatus == 'EVALUATION_FAILED'))
+	const taskProgressText = computed(() => {
+		const current = question.value
+		const currentTask = task.value
+		if (current == null) return ''
+		if (currentTask == null || currentTask.totalCount <= 0) return '第 ' + current.sortNo.toString() + ' 题'
+		return current.sortNo.toString() + ' / ' + currentTask.totalCount.toString()
+	})
+	const answerGuidance = computed(() => {
+		const current = question.value
+		if (current == null) return ''
+		if (current.type == 'FILL_BLANK') return '请在下方输入你的答案，然后像发消息一样发送。'
+		return '可以结合原文细节完整表达，再像发消息一样发送。'
+	})
+	const answerPlaceholder = computed(() => {
+		const current = question.value
+		if (current != null && current.type == 'FILL_BLANK') return '输入填空答案…'
+		return '输入你的回答…'
+	})
+	const selectedChoicePreview = computed(() => selectedOptionKeys.value.length == 0 ? '请在上方选择' : selectedOptionKeys.value.join('、'))
+	const summaryReady = computed(() => finalSummary.value != null && finalSummary.value.summaryStatus == 'COMPLETED')
+	const finalSummaryText = computed(() => {
+		const result = finalSummary.value
+		if (result == null || result.summary == null || result.summary.length == 0) return '这次阅读已经完成，所有回答都已保存。'
+		return result.summary
+	})
+	const finalScoreText = computed(() => {
+		const result = finalSummary.value
+		if (result == null || result.totalScore == null) return ''
+		const currentTask = task.value
+		const maxScore = currentTask == null ? 0 : currentTask.totalCount * 10
+		return maxScore > 0 ? result.totalScore.toString() + '/' + maxScore.toString() + ' 分' : result.totalScore.toString() + ' 分'
+	})
+	const finalSummaryStatusText = computed(() => {
+		if (finalSummaryError.value.length > 0) return finalSummaryError.value
+		if (summaryPollStopped.value) return '总评价仍在生成，可以稍后重新查询。'
+		const result = finalSummary.value
+		if (result == null) return '正在读取已保存的逐题评价…'
+		if (result.summaryStatus == 'NOT_READY') return '还有逐题评价尚未完成，我会继续等待。'
+		if (result.summaryStatus == 'PENDING') return '已经排队，马上开始整理。'
+		if (result.summaryStatus == 'GENERATING') return '正在结合全部回答生成总结。'
+		return '正在准备总评价。'
+	})
+	const summaryToneClass = computed(() => {
+		const result = finalSummary.value
+		const currentTask = task.value
+		if (result == null || result.summaryStatus != 'COMPLETED' || result.totalScore == null || currentTask == null || currentTask.totalCount <= 0) return 'evaluation-neutral'
+		return scoreToneClass(result.totalScore, currentTask.totalCount * 10)
+	})
+
+	function clearPollTimer() {
+		if (pollTimer != 0) clearTimeout(pollTimer)
+		pollTimer = 0
+	}
+	function stopPolling() {
+		evaluationGeneration += 1
+		clearPollTimer()
+		evaluationController.abortAll()
+		evaluationQuerying.value = false
+	}
+	function clearSummaryTimer() {
+		if (summaryTimer != 0) clearTimeout(summaryTimer)
+		summaryTimer = 0
+	}
+	function stopSummaryPolling() {
+		summaryGeneration += 1
+		clearSummaryTimer()
+		summaryController.abortAll()
+		summaryQuerying.value = false
+	}
+	function scrollConversation() {
+		const generation = lifecycleGeneration
+		setTimeout(() => {
+			if (pageActive && generation == lifecycleGeneration) conversationScrollTop.value += 10000
+		}, 80)
+	}
+	function scoreToneClass(score: number, totalScore: number): string {
+		if (totalScore <= 0) return 'evaluation-neutral'
+		const ratio = score / totalScore
+		if (ratio >= 0.8) return 'evaluation-good'
+		if (ratio >= 0.6) return 'evaluation-middle'
+		return 'evaluation-low'
+	}
+	function evaluationToneClass(result: ReadingAnswerEvaluation): string {
+		if (result.answerStatus != 'EVALUATED' || result.score == null) return 'evaluation-neutral'
+		return scoreToneClass(result.score, result.totalScore)
+	}
+	function evaluationTitle(result: ReadingAnswerEvaluation): string {
+		if (result.answerStatus == 'EVALUATED') {
+			if (result.score == null) return '本题评价已完成'
+			const tone = scoreToneClass(result.score, result.totalScore)
+			if (tone == 'evaluation-good') return '回答得很好'
+			if (tone == 'evaluation-middle') return '已经抓住了重点'
+			return '再仔细想一想会更好'
+		}
+		if (result.answerStatus == 'EVALUATION_FAILED') return '回答已保存'
+		return '正在生成本题评价'
+	}
+	function evaluationPrimaryText(result: ReadingAnswerEvaluation): string {
+		if (result.answerStatus == 'EVALUATION_FAILED') return '本题回答已经保存，但评价暂时没有生成。你不能重新作答，可以稍后再查看。'
+		if (result.answerStatus == 'RECEIVED' || result.answerStatus == 'EVALUATING') return '我正在阅读你的回答并整理反馈，请稍候。'
+		const value = result.evaluation
+		if (value != null && value.length > 0) return value
+		return '本题评价已经完成。'
+	}
+	function hasAnalysisFor(result: ReadingAnswerEvaluation): boolean {
+		const value = result.analysis
+		return value != null && value.length > 0
+	}
+	function hasSuggestionFor(result: ReadingAnswerEvaluation): boolean {
+		const value = result.suggestion
+		return value != null && value.length > 0
+	}
+	function pendingAnswerText(saved: PendingAnswerRequest): string {
+		if (saved.answerType != 'choice') return saved.text
+		const current = saved.question
+		const parts = new Array<string>()
+		for (let i = 0; i < current.options.length; i++) {
+			const option = current.options[i]
+			if (saved.selectedOptionKeys.indexOf(option.key) >= 0) parts.push(option.key + '. ' + option.text)
+		}
+		return parts.join('；')
+	}
+	function archiveCurrentTurn() {
+		const current = question.value
+		const result = evaluation.value
+		if (current == null || result == null || !canContinue.value || submittedAnswerText.value.length == 0) return
+		for (let i = 0; i < conversationTurns.value.length; i++) {
+			if (conversationTurns.value[i].question.id == current.id) return
+		}
+		conversationTurns.value.push({ question: current, answerText: submittedAnswerText.value, evaluation: result })
+	}
+	function restoreLocalState() {
+		const current = question.value
+		if (current == null) return
+		pending.value = getPendingAnswer(studentId.value, taskId.value, current.id)
+		selectedOptionKeys.value = []
+		textAnswer.value = ''
+		submittedAnswerText.value = ''
+		const saved = pending.value
+		if (saved != null) {
+			selectedOptionKeys.value = saved.selectedOptionKeys.slice()
+			textAnswer.value = saved.text
+			submittedAnswerText.value = pendingAnswerText(saved)
+			return
+		}
+		const draft = getAnswerDraft(studentId.value, taskId.value, current.id)
+		if (isChoiceQuestion.value && draft.length > 0) selectedOptionKeys.value = draft.split('|')
+		else textAnswer.value = draft
+	}
+
+	async function loadNextQuestion() {
+		if (loading.value || !pageActive) return
+		if (getCurrentStudentId() != studentId.value) {
+			loadError.value = '当前学生已切换，请返回任务列表重新进入。'
+			return
+		}
+		archiveCurrentTurn()
+		stopPolling()
+		nextGeneration += 1
+		const generation = nextGeneration
+		const pageGeneration = lifecycleGeneration
+		const requestedStudentId = studentId.value
+		const requestedTaskId = taskId.value
+		nextController.abortAll()
+		loading.value = true
+		loadError.value = ''
+		evaluation.value = null
+		pending.value = null
+		question.value = null
+		submittedAnswerText.value = ''
+		selectedOptionKeys.value = []
+		textAnswer.value = ''
+		awaitingEvaluation.value = false
+		pollStopped.value = false
+		completed.value = false
+		scrollConversation()
+		try {
+			const next = await getNextQuestion(requestedStudentId, requestedTaskId, nextController)
+			if (!pageActive || pageGeneration != lifecycleGeneration || generation != nextGeneration || studentId.value != requestedStudentId || taskId.value != requestedTaskId) return
+			completed.value = next.completed
+			question.value = next.question
+			if (question.value != null) restoreLocalState()
+			if (completed.value) startSummaryPolling()
+		} catch (error) {
+			if (!pageActive || pageGeneration != lifecycleGeneration || generation != nextGeneration) return
+			question.value = null
+			loadError.value = apiErrorMessage(error as Error)
+		} finally {
+			if (pageActive && pageGeneration == lifecycleGeneration && generation == nextGeneration) {
+				loading.value = false
+				scrollConversation()
+			}
+		}
+	}
+	function toggleOption(key: string) {
+		const current = question.value
+		if (current == null || inputLocked.value) return
+		if (current.type == 'SINGLE_CHOICE') selectedOptionKeys.value = [key]
+		else {
+			const index = selectedOptionKeys.value.indexOf(key)
+			if (index >= 0) selectedOptionKeys.value.splice(index, 1)
+			else selectedOptionKeys.value.push(key)
+		}
+		saveDraft()
+	}
+	function saveDraft() {
+		const current = question.value
+		if (current == null || inputLocked.value) return
+		const value = isChoiceQuestion.value ? selectedOptionKeys.value.join('|') : textAnswer.value
+		saveAnswerDraft(studentId.value, taskId.value, current.id, value)
+	}
+	function isCorrectOption(key: string): boolean {
+		const result = evaluation.value
+		if (result == null || result.correctOptionKeys == null) return false
+		return result.correctOptionKeys.indexOf(key) >= 0
+	}
+	function optionClass(key: string): string {
+		if (isCorrectOption(key)) return 'option-correct'
+		if (selectedOptionKeys.value.indexOf(key) >= 0) return evaluation.value == null ? 'option-selected' : 'option-selected-wrong'
+		return ''
+	}
+	function createPendingRequest(): PendingAnswerRequest {
+		const current = question.value as ReadingQuestion
+		const normalizedKeys = new Array<string>()
+		for (let i = 0; i < current.options.length; i++) {
+			const key = current.options[i].key
+			if (selectedOptionKeys.value.indexOf(key) >= 0) normalizedKeys.push(key)
+		}
+		return {
+			requestId: createUuid(),
+			question: current,
+			answerType: isChoiceQuestion.value ? 'choice' : 'text',
+			selectedOptionKeys: normalizedKeys,
+			text: textAnswer.value.trim()
+		}
+	}
+	function confirmSubmit() {
+		if (!canSubmit.value || question.value == null || confirmingSubmit.value || submitting.value || !pageActive) return
+		const pageGeneration = lifecycleGeneration
+		const questionId = question.value.id
+		confirmingSubmit.value = true
+		uni.showModal({
+			title: '发送这条回答？',
+			content: '每道题只能回答一次，发送后不能修改。',
+			confirmText: '确认发送',
+			success: (result) => {
+				const current = question.value
+				if (!result.confirm || current == null || !pageActive || pageGeneration != lifecycleGeneration || current.id != questionId || submitting.value || pending.value != null) return
+				const created = createPendingRequest()
+				pending.value = created
+				submittedAnswerText.value = pendingAnswerText(created)
+				savePendingAnswer(studentId.value, taskId.value, current.id, created)
+				scrollConversation()
+				submitSavedAnswer()
+			},
+			complete: () => { confirmingSubmit.value = false }
+		})
+	}
+	function pendingBody(saved: PendingAnswerRequest): UTSJSONObject {
+		if (saved.answerType == 'choice') return { selectedOptionKeys: saved.selectedOptionKeys }
+		return { text: saved.text }
+	}
+	async function submitSavedAnswer() {
+		const current = question.value
+		const saved = pending.value
+		if (current == null || saved == null || submitting.value || !pageActive) return
+		if (submittedAnswerText.value.length == 0) submittedAnswerText.value = pendingAnswerText(saved)
+		submitGeneration += 1
+		const generation = submitGeneration
+		const pageGeneration = lifecycleGeneration
+		const requestedStudentId = studentId.value
+		const requestedTaskId = taskId.value
+		const requestedQuestionId = current.id
+		submitController.abortAll()
+		submitting.value = true
+		scrollConversation()
+		try {
+			const result = await submitReadingAnswer(requestedStudentId, requestedTaskId, requestedQuestionId, saved.requestId, pendingBody(saved), submitController)
+			const latestQuestion = question.value
+			if (!pageActive || pageGeneration != lifecycleGeneration || generation != submitGeneration || latestQuestion == null || latestQuestion.id != requestedQuestionId) return
+			evaluation.value = result
+			clearPendingAnswer(requestedStudentId, requestedTaskId, requestedQuestionId)
+			clearAnswerDraft(requestedStudentId, requestedTaskId, requestedQuestionId)
+			pending.value = null
+			if (result.answerStatus == 'RECEIVED' || result.answerStatus == 'EVALUATING') startPolling()
+		} catch (error) {
+			if (!pageActive || pageGeneration != lifecycleGeneration || generation != submitGeneration) return
+			const action = apiRecoveryAction(error as Error)
+			if (action == 'QUERY_CURRENT_RESULT' || action == 'REFRESH_CONTEXT') {
+				awaitingEvaluation.value = true
+				await queryEvaluation(action == 'REFRESH_CONTEXT')
+				return
+			}
+			uni.showModal({ title: '发送结果尚未确认', content: apiErrorMessage(error as Error) + '。回答和原请求编号已保留，可以使用原编号再次确认。', showCancel: false })
+		} finally {
+			if (pageActive && pageGeneration == lifecycleGeneration && generation == submitGeneration) {
+				submitting.value = false
+				scrollConversation()
+			}
+		}
+	}
+	function startPolling() {
+		stopPolling()
+		pollCount = 0
+		pollStopped.value = false
+		scheduleNextPoll(lifecycleGeneration, evaluationGeneration)
+	}
+	function scheduleNextPoll(pageGeneration: number, generation: number) {
+		if (pollCount >= 10) {
+			pollStopped.value = true
+			return
+		}
+		const delay = pollCount == 0 ? 1000 : 2000
+		pollTimer = setTimeout(() => {
+			if (pageActive && pageGeneration == lifecycleGeneration && generation == evaluationGeneration) queryEvaluation()
+		}, delay)
+	}
+	async function queryEvaluation(refreshProgressIfMissing: boolean = false) {
+		const current = question.value
+		if (current == null || evaluationQuerying.value || !pageActive) return
+		clearPollTimer()
+		evaluationGeneration += 1
+		const generation = evaluationGeneration
+		const pageGeneration = lifecycleGeneration
+		const requestedStudentId = studentId.value
+		const requestedTaskId = taskId.value
+		const requestedQuestionId = current.id
+		evaluationController.abortAll()
+		evaluationQuerying.value = true
+		pollStopped.value = false
+		try {
+			const result = await getReadingEvaluation(requestedStudentId, requestedTaskId, requestedQuestionId, evaluationController)
+			const latestQuestion = question.value
+			if (!pageActive || pageGeneration != lifecycleGeneration || generation != evaluationGeneration || latestQuestion == null || latestQuestion.id != requestedQuestionId) return
+			evaluation.value = result
+			awaitingEvaluation.value = false
+			clearPendingAnswer(requestedStudentId, requestedTaskId, requestedQuestionId)
+			clearAnswerDraft(requestedStudentId, requestedTaskId, requestedQuestionId)
+			pending.value = null
+			if (result.answerStatus == 'RECEIVED' || result.answerStatus == 'EVALUATING') {
+				pollCount += 1
+				scheduleNextPoll(pageGeneration, generation)
+			} else {
+				pollStopped.value = false
+			}
+		} catch (error) {
+			if (!pageActive || pageGeneration != lifecycleGeneration || generation != evaluationGeneration) return
+			if (refreshProgressIfMissing && apiRecoveryAction(error as Error) == 'REFRESH_DATA') {
+				clearPendingAnswer(requestedStudentId, requestedTaskId, requestedQuestionId)
+				clearAnswerDraft(requestedStudentId, requestedTaskId, requestedQuestionId)
+				pending.value = null
+				awaitingEvaluation.value = false
+				evaluationQuerying.value = false
+				await loadNextQuestion()
+				return
+			}
+			pollStopped.value = true
+			uni.showToast({ title: apiErrorMessage(error as Error), icon: 'none' })
+		} finally {
+			if (pageActive && pageGeneration == lifecycleGeneration && generation == evaluationGeneration) {
+				evaluationQuerying.value = false
+				scrollConversation()
+			}
+		}
+	}
+	async function queryFinalSummary() {
+		if (summaryQuerying.value || !pageActive) return
+		clearSummaryTimer()
+		summaryGeneration += 1
+		const generation = summaryGeneration
+		const pageGeneration = lifecycleGeneration
+		const requestedStudentId = studentId.value
+		const requestedTaskId = taskId.value
+		summaryController.abortAll()
+		if (requestedStudentId.length == 0 || requestedTaskId.length == 0) return
+		summaryQuerying.value = true
+		try {
+			const result = await getTaskSummary(requestedStudentId, requestedTaskId, summaryController)
+			if (!pageActive || pageGeneration != lifecycleGeneration || generation != summaryGeneration || studentId.value != requestedStudentId || taskId.value != requestedTaskId) return
+			finalSummary.value = result
+			finalSummaryError.value = ''
+			if (result.summaryStatus == 'COMPLETED' || result.summaryStatus == 'FAILED') {
+				summaryPollStopped.value = false
+				scrollConversation()
+				return
+			}
+			summaryPollCount += 1
+			if (summaryPollCount >= 10) {
+				summaryPollStopped.value = true
+				scrollConversation()
+				return
+			}
+			summaryTimer = setTimeout(() => {
+				if (pageActive && pageGeneration == lifecycleGeneration && generation == summaryGeneration) queryFinalSummary()
+			}, 5000)
+		} catch (error) {
+			if (!pageActive || pageGeneration != lifecycleGeneration || generation != summaryGeneration) return
+			finalSummaryError.value = apiErrorMessage(error as Error)
+			summaryPollStopped.value = true
+		} finally {
+			if (pageActive && pageGeneration == lifecycleGeneration && generation == summaryGeneration) {
+				summaryQuerying.value = false
+				scrollConversation()
+			}
+		}
+	}
+	function startSummaryPolling() {
+		stopSummaryPolling()
+		if (!pageActive) return
+		summaryPollCount = 0
+		summaryPollStopped.value = false
+		finalSummaryError.value = ''
+		queryFinalSummary()
+	}
+	function goTasks() {
+		if (demoMode.value) {
+			uni.navigateBack()
+			return
+		}
+		uni.switchTab({ url: '/pages/tasks/index' })
+	}
+	function openSummary() {
+		if (demoMode.value) return
+		uni.navigateTo({ url: '/pages/tasks/report-real?taskId=' + taskId.value })
+	}
+	function initializeDemo() {
+		student.value = getCurrentStudent()
+		taskId.value = 'local-answer-demo'
+		const scenario = Math.floor(Math.random() * 4)
+		let title = '《小王子》片段阅读'
+		let prompt = '小王子为什么认为真正重要的东西用眼睛是看不见的？请结合故事内容说说你的理解。'
+		let answerText = '因为外表只能让我们看到事物的样子，真正的感情和责任需要用心体会。小王子照顾玫瑰的经历，让他明白陪伴和付出才让彼此变得重要。'
+		let evaluationText = '回答抓住了“用心体会”和“责任”两个核心，还能联系小王子与玫瑰的经历说明理由，理解得很完整。'
+		let analysisText = '这句话强调事物的价值不只来自外表，更来自投入的时间、情感和责任。'
+		let suggestionText = '如果再引用狐狸关于“驯养”的话作为依据，表达会更有说服力。'
+		let strengthText = '能联系人物经历解释作品中的关键句。'
+		let score = 9
+
+		if (scenario == 1) {
+			title = '《草船借箭》片段阅读'
+			prompt = '诸葛亮为什么敢立下三天造十万支箭的军令状？请结合文中的条件说明。'
+			answerText = '诸葛亮提前判断三天后会有大雾，也了解曹操多疑、不会轻易出兵。他准备好草船和军士，利用天气与曹军的箭完成任务，说明他早有周密计划。'
+			evaluationText = '你从天气、人物性格和事前准备三个方面回答了问题，信息完整，因果关系也很清楚。'
+			analysisText = '诸葛亮的把握来自对天时、敌方性格和行动过程的综合判断，并不是冒险。'
+			suggestionText = '可以补充“鲁肃按要求准备船只”这一细节，让计划的完整性更突出。'
+			strengthText = '能从多个条件分析人物行动背后的原因。'
+			score = 10
+		} else if (scenario == 2) {
+			title = '《昆虫记》片段阅读'
+			prompt = '作者观察昆虫时表现出了怎样的科学态度？请至少写出两点。'
+			answerText = '作者会长时间耐心观察，不因为一次现象就下结论；他还会反复实验和记录细节，用事实验证自己的猜想。'
+			evaluationText = '回答概括出了耐心观察和反复验证两点科学态度，并用观察、实验、记录这些具体行为进行了说明。'
+			analysisText = '科学观察需要持续、客观和可验证，作者的记录方式正体现了这些特点。'
+			suggestionText = '还可以提到作者尊重生命、不随意用想象代替证据，使答案更丰富。'
+			strengthText = '能从具体研究行为中概括科学态度。'
+			score = 9
+		} else if (scenario == 3) {
+			title = '《海底两万里》片段阅读'
+			prompt = '尼摩船长是一个怎样的人？请结合一个具体情节进行说明。'
+			answerText = '尼摩船长勇敢而有同情心。遇到采珠人被鲨鱼袭击时，他冒着生命危险上前营救，后来还送给采珠人珍珠，说明他愿意帮助弱者。'
+			evaluationText = '观点明确，选择的救助采珠人情节能够直接支撑人物特点，叙述也很有条理。'
+			analysisText = '评价人物时，需要把性格判断和能够证明它的行为细节对应起来。'
+			suggestionText = '可以进一步说明尼摩船长复杂、神秘的一面，让人物分析更立体。'
+			strengthText = '能用具体情节支撑对人物性格的判断。'
+			score = 9
+		}
+
+		const demoQuestion: ReadingQuestion = {
+			id: 'local-demo-question',
+			sortNo: 1,
+			type: 'SHORT_ANSWER',
+			typeLabel: '简答题',
+			difficulty: 'MEDIUM',
+			prompt: prompt,
+			options: [],
+			totalScore: 10
+		}
+		const demoEvaluation: ReadingAnswerEvaluation = {
+			answerId: 'local-demo-answer',
+			taskQuestionId: demoQuestion.id,
+			answerStatus: 'EVALUATED',
+			score: score,
+			totalScore: 10,
+			correctOptionKeys: null,
+			referenceAnswer: null,
+			analysis: analysisText,
+			evaluation: evaluationText,
+			suggestion: suggestionText,
+			dimensionScores: [],
+			submittedTime: ''
+		}
+		task.value = {
+			id: taskId.value,
+			title: title,
+			book: title,
+			chapter: '本地随机演示',
+			teacher: 'AI 伴读',
+			description: '用于展示答题对话效果的本地模拟任务',
+			startAt: '',
+			deadline: '',
+			status: 'COMPLETED',
+			answeredCount: 1,
+			totalCount: 1,
+			totalScore: score,
+			canContinue: false,
+			summaryStatus: 'COMPLETED'
+		}
+		conversationTurns.value = [{ question: demoQuestion, answerText: answerText, evaluation: demoEvaluation }]
+		question.value = null
+		evaluation.value = null
+		completed.value = true
+		finalSummary.value = {
+			taskStudentId: 'local-demo-student',
+			summaryStatus: 'COMPLETED',
+			totalScore: score,
+			summary: '这次回答能够围绕问题表达观点，并使用阅读材料中的细节说明理由。整体思路清楚，已经完成了一次很好的阅读思考。',
+			strengths: [strengthText],
+			improvements: ['继续练习引用原文关键词，让每一个观点都有更准确的依据。']
+		}
+		loading.value = false
+		loadError.value = ''
+		scrollConversation()
+	}
+	async function initialize() {
+		if (initializing || !pageActive) return
+		initializing = true
+		detailGeneration += 1
+		const generation = detailGeneration
+		const pageGeneration = lifecycleGeneration
+		detailController.abortAll()
+		student.value = getCurrentStudent()
+		loadError.value = ''
+		const requestedStudentId = studentId.value
+		const requestedTaskId = taskId.value
+		if (requestedTaskId.length == 0 || requestedStudentId.length == 0) {
+			loadError.value = '任务或学生信息不完整'
+			initializing = false
+			return
+		}
+		try {
+			const result = await getTaskDetail(requestedStudentId, requestedTaskId, detailController)
+			if (!pageActive || pageGeneration != lifecycleGeneration || generation != detailGeneration || studentId.value != requestedStudentId || taskId.value != requestedTaskId) return
+			task.value = result
+		} catch (error) {
+			if (!pageActive || pageGeneration != lifecycleGeneration || generation != detailGeneration) return
+			loadError.value = apiErrorMessage(error as Error)
+		}
+		if (loadError.value.length > 0) { initializing = false; return }
+		const active = getActivePendingAnswer(requestedStudentId, requestedTaskId)
+		if (active != null) {
+			question.value = active.question
+			pending.value = active
+			selectedOptionKeys.value = active.selectedOptionKeys.slice()
+			textAnswer.value = active.text
+			submittedAnswerText.value = pendingAnswerText(active)
+			await submitSavedAnswer()
+			if (pageActive && pageGeneration == lifecycleGeneration && generation == detailGeneration) initializing = false
+			return
+		}
+		await loadNextQuestion()
+		if (pageActive && pageGeneration == lifecycleGeneration && generation == detailGeneration) initializing = false
+	}
+
+	function cancelPageRequests() {
+		detailGeneration += 1
+		detailController.abortAll()
+		nextGeneration += 1
+		nextController.abortAll()
+		submitGeneration += 1
+		submitController.abortAll()
+		stopPolling()
+		stopSummaryPolling()
+		loading.value = false
+		submitting.value = false
+		confirmingSubmit.value = false
+		initializing = false
+	}
+
+	function deactivatePage() {
+		pageActive = false
+		lifecycleGeneration += 1
+		cancelPageRequests()
+		saveDraft()
+	}
+
+	onLoad((options) => {
+		demoMode.value = options['demo'] == '1'
+		taskId.value = options['taskId'] ?? ''
+		studentId.value = getCurrentStudentId()
+		pageActive = true
+		lifecycleGeneration += 1
+		if (demoMode.value) initializeDemo()
+		else initialize()
+	})
+	onShow(() => {
+		if (!pageActive) {
+			pageActive = true
+			lifecycleGeneration += 1
+		}
+		student.value = getCurrentStudent()
+		if (getCurrentStudentId() != studentId.value) {
+			cancelPageRequests()
+			question.value = null
+			loadError.value = '当前学生已切换，请返回任务列表重新进入。'
+			return
+		}
+		if (task.value == null) {
+			if (!initializing) initialize()
+			return
+		}
+		const result = evaluation.value
+		if (awaitingEvaluation.value) queryEvaluation()
+		else if (result != null && (result.answerStatus == 'RECEIVED' || result.answerStatus == 'EVALUATING')) startPolling()
+		else if (question.value == null && !completed.value && pending.value == null && !loading.value) loadNextQuestion()
+		if (completed.value && !summaryReady.value && (finalSummary.value == null || finalSummary.value.summaryStatus != 'FAILED') && summaryTimer == 0) startSummaryPolling()
+	})
+	onHide(() => { deactivatePage() })
+	onUnload(() => { deactivatePage() })
+</script>
+
+<style>
+	.answer-page { height: 100%; background-color: #f2f7f1; }
+	.conversation-header { min-height: 62px; padding: 10px 16px; border-bottom: 1px solid #d8e5db; background-color: #fbfdfb; flex-direction: row; align-items: center; box-sizing: border-box; }
+	.conversation-identity { min-width: 0; flex-direction: row; align-items: center; }
+	.online-dot { width: 9px; height: 9px; margin-right: 10px; border: 2px solid #dff1e5; border-radius: 7px; background-color: #3f9b68; }
+	.conversation-title { width: 100%; color: #173428; font-size: 16px; font-weight: 700; line-height: 22px; text-overflow: ellipsis; }
+	.conversation-subtitle { color: #708077; font-size: 10px; line-height: 16px; }
+	.progress-pill { margin-left: 10px; padding: 5px 9px; border-radius: 12px; background-color: #e6f1e8; color: #2f7049; font-size: 11px; font-weight: 700; }
+	.progress-complete { background-color: #dff1e5; color: #25714a; }
+	.answer-scroll { flex: 1; height: 0; }
+	.chat-content { padding: 16px 14px 42px; box-sizing: border-box; }
+	.chat-content-with-composer { padding-bottom: 154px; }
+	.message-row { width: 100%; margin-bottom: 18px; flex-direction: row; align-items: flex-start; }
+	.ai-row { padding-right: 32px; }
+	.user-row { padding-left: 44px; justify-content: flex-end; }
+	.message-stack { flex: 1; min-width: 0; }
+	.user-stack { align-items: flex-end; }
+	.message-sender { margin: 0 0 5px 3px; color: #718178; font-size: 10px; line-height: 15px; }
+	.user-sender { margin-right: 3px; text-align: right; }
+	.message-bubble { padding: 13px 14px; box-sizing: border-box; }
+	.ai-bubble { border: 1px solid #d8e6dc; border-radius: 5px 18px 18px 18px; background-color: #fbfdfb; box-shadow: 0 4px 13px rgba(31, 74, 55, 0.05); }
+	.intro-bubble, .history-question-bubble { background-color: #f8fbf7; }
+	.bubble-copy { color: #2a4a3b; font-size: 14px; line-height: 22px; }
+	.ai-avatar, .user-avatar { position: relative; width: 38px; height: 38px; flex-shrink: 0; border-radius: 14px; align-items: center; justify-content: center; }
+	.ai-avatar { margin-right: 9px; border: 1px solid #cfe2d4; background-color: #e5f2e7; }
+	.small-avatar { width: 34px; height: 34px; border-radius: 12px; }
+	.user-avatar { margin-left: 9px; background-color: #d7e9dc; }
+	.user-avatar-text { color: #245b42; font-size: 13px; font-weight: 700; }
+	.avatar-ai-text { color: #2d744d; font-size: 11px; font-weight: 700; }
+	.avatar-question-number { color: #2c704a; font-size: 14px; font-weight: 700; }
+	.avatar-stem { position: absolute; left: 17px; top: 10px; width: 3px; height: 18px; border-radius: 2px; background-color: #387c55; }
+	.avatar-leaf { position: absolute; top: 9px; width: 12px; height: 8px; background-color: #78ad63; }
+	.avatar-leaf-left { left: 8px; border-radius: 9px 2px 9px 2px; transform: rotate(12deg); }
+	.avatar-leaf-right { right: 7px; border-radius: 2px 9px 2px 9px; transform: rotate(-12deg); }
+	.question-bubble { padding: 15px; }
+	.question-label-row { flex-direction: row; align-items: center; justify-content: space-between; }
+	.question-meta { color: #367653; font-size: 11px; font-weight: 700; line-height: 17px; }
+	.question-score { color: #718177; font-size: 11px; line-height: 17px; }
+	.question-copy { margin-top: 7px; color: #173428; font-size: 15px; font-weight: 700; line-height: 24px; }
+	.current-question-copy { font-size: 16px; line-height: 26px; }
+	.input-guidance { margin-top: 12px; padding-top: 10px; border-top: 1px solid #e3ebe5; color: #728078; font-size: 11px; line-height: 18px; }
+	.option-list { margin-top: 12px; }
+	.chat-option { min-height: 48px; margin-top: 8px; padding: 8px 10px; border: 1px solid #dae6dd; border-radius: 13px; background-color: #f4f8f4; flex-direction: row; align-items: center; box-sizing: border-box; }
+	.option-selected { border-color: #4b8c68; background-color: #e7f3e9; }
+	.option-correct { border-color: #3c9561; background-color: #e1f3e6; }
+	.option-selected-wrong { border-color: #c56a62; background-color: #fdecea; }
+	.option-key { width: 29px; height: 29px; margin-right: 9px; border-radius: 10px; background-color: #e0ebe3; align-items: center; justify-content: center; }
+	.option-key-text { color: #2f6849; font-size: 12px; font-weight: 700; }
+	.option-text { color: #29483a; font-size: 13px; line-height: 20px; }
+	.correct-mark { color: #278451; font-size: 18px; font-weight: 700; }
+	.selected-mark { width: 19px; height: 19px; border-radius: 10px; background-color: #3f825c; align-items: center; justify-content: center; }
+	.selected-mark-text { color: #ffffff; font-size: 11px; font-weight: 700; }
+	.user-bubble { border-radius: 18px 5px 18px 18px; background-color: #28664a; box-shadow: 0 5px 14px rgba(31, 91, 69, 0.14); }
+	.user-bubble-copy { color: #ffffff; font-size: 14px; line-height: 23px; }
+	.user-message-state { margin-top: 6px; color: #cde4d7; font-size: 9px; line-height: 13px; text-align: right; }
+	.typing-bubble { min-width: 168px; flex-direction: row; align-items: center; }
+	.typing-dots { height: 18px; margin-right: 9px; flex-direction: row; align-items: center; }
+	.typing-dot { width: 6px; height: 6px; border-radius: 3px; background-color: #70a382; }
+	.typing-dot-middle { margin: 0 4px; background-color: #4e8767; }
+	.typing-copy { color: #61746a; font-size: 12px; line-height: 18px; }
+	.system-bubble { border: 1px solid #ead39b; border-radius: 5px 18px 18px 18px; background-color: #fff9e9; }
+	.system-title { color: #71540e; font-size: 14px; font-weight: 700; line-height: 21px; }
+	.system-copy { margin-top: 6px; color: #79683c; font-size: 12px; line-height: 19px; }
+	.evaluation-bubble, .final-summary-bubble { border: 1px solid #d7e4da; border-left-width: 4px; border-radius: 5px 18px 18px 18px; background-color: #f8fbf8; box-shadow: 0 5px 15px rgba(31, 74, 55, 0.05); }
+	.evaluation-good { border-color: #87c59a; background-color: #e7f5eb; }
+	.evaluation-middle { border-color: #e1bd5d; background-color: #fff6dc; }
+	.evaluation-low { border-color: #d8847d; background-color: #fdebe9; }
+	.evaluation-neutral { border-color: #b7cec0; background-color: #f3f7f4; }
+	.evaluation-heading { flex-direction: row; align-items: flex-start; justify-content: space-between; }
+	.evaluation-title { flex: 1; color: #173428; font-size: 15px; font-weight: 700; line-height: 22px; }
+	.evaluation-score { margin-left: 10px; color: #285c43; font-size: 13px; font-weight: 700; line-height: 22px; }
+	.evaluation-copy { margin-top: 7px; color: #2c493b; font-size: 13px; line-height: 21px; }
+	.feedback-section { margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(72, 105, 86, 0.14); }
+	.feedback-caption { color: #405f4e; font-size: 11px; font-weight: 700; line-height: 17px; }
+	.dimension-list { margin-top: 10px; }
+	.dimension-item { margin-top: 7px; padding: 9px 10px; border-radius: 11px; background-color: rgba(255, 255, 255, 0.56); }
+	.dimension-heading { flex-direction: row; align-items: center; justify-content: space-between; }
+	.dimension-name, .dimension-score { color: #345c47; font-size: 11px; font-weight: 700; line-height: 17px; }
+	.dimension-comment { margin-top: 3px; color: #597064; font-size: 11px; line-height: 17px; }
+	.bubble-action { height: 39px; margin: 12px 0 0; padding: 0 16px; border-radius: 12px; background-color: #28664a; color: #ffffff; font-size: 13px; font-weight: 700; line-height: 39px; }
+	.bubble-action::after { border: none; }
+	.bubble-action-soft { border: 1px solid #b9cfbf; background-color: rgba(255, 255, 255, 0.62); color: #2c6849; }
+	.continue-action { background-color: #28664a; color: #ffffff; }
+	.final-message-row { margin-top: 5px; }
+	.final-avatar { border-color: #b8d7c0; background-color: #dff0e2; }
+	.final-avatar-text { color: #28664a; font-size: 13px; font-weight: 700; }
+	.final-wait-title { margin-top: 8px; }
+	.final-pending-copy { margin-top: 7px; }
+	.summary-list-item { margin-top: 7px; flex-direction: row; align-items: flex-start; }
+	.summary-list-mark, .summary-list-number { width: 21px; height: 21px; margin-right: 7px; border-radius: 11px; background-color: #3d8a5d; color: #ffffff; font-size: 10px; font-weight: 700; line-height: 21px; text-align: center; }
+	.summary-list-number { background-color: #d49c2d; }
+	.completed-actions { padding-left: 43px; padding-right: 14px; }
+	.quiet-action { height: 42px; margin: 0; border: 1px solid #cadace; border-radius: 13px; background-color: #f8fbf8; color: #315f49; font-size: 13px; line-height: 42px; }
+	.quiet-action::after { border: none; }
+	.chat-composer { position: fixed; z-index: 720; left: 0; right: 0; bottom: 0; padding: 9px 13px 7px; border-top: 1px solid #d8e5db; background-color: #fbfdfb; box-shadow: 0 -6px 18px rgba(31, 74, 55, 0.06); box-sizing: border-box; }
+	.choice-composer-row, .text-composer-row { flex-direction: row; align-items: center; }
+	.choice-selection { min-width: 0; padding: 8px 12px; border: 1px solid #dbe6de; border-radius: 14px; background-color: #f3f7f3; }
+	.composer-caption { color: #738179; font-size: 9px; line-height: 13px; }
+	.choice-selection-copy { width: 100%; color: #254b3a; font-size: 13px; font-weight: 700; line-height: 19px; text-overflow: ellipsis; }
+	.send-message-button { width: 70px; height: 46px; margin: 0 0 0 9px; border-radius: 14px; background-color: #28664a; line-height: 46px; }
+	.send-message-button::after, .send-icon-button::after { border: none; }
+	.send-message-text { color: #ffffff; font-size: 13px; font-weight: 700; }
+	.chat-input { flex: 1; height: 72px; padding: 10px 12px; border: 1px solid #d6e3da; border-radius: 16px; background-color: #f4f8f4; color: #173428; font-size: 14px; line-height: 21px; box-sizing: border-box; }
+	.send-icon-button { width: 46px; height: 46px; margin: 0 0 0 9px; border-radius: 16px; background-color: #28664a; line-height: 46px; }
+	.send-arrow { color: #ffffff; font-size: 23px; font-weight: 700; line-height: 42px; }
+	.composer-note { margin-top: 5px; color: #7a827d; font-size: 9px; line-height: 13px; text-align: center; }
+</style>

@@ -1,0 +1,436 @@
+import { DEMO_PHONE } from '@/config/runtime.uts'
+import type { AnswerRecord, GrowthSummary, Question, Report, Student, TaskItem } from '@/types/models.uts'
+
+const TOKEN_KEY = 'air_token'
+const PHONE_KEY = 'air_phone'
+const CURRENT_STUDENT_KEY = 'air_current_student'
+const DISPLAY_MODE_KEY = 'air_display_mode'
+const PENDING_BIND_KEY = 'air_pending_bind'
+const SECONDARY_PASSWORD_KEY = 'secondary_password'
+const WECHAT_BOUND_KEY = 'wechat_bound'
+
+function userKey(name: string): string {
+	return 'air_' + name + '_' + getPhone()
+}
+
+function readJson<T>(key: string, fallback: T): T {
+	const raw = uni.getStorageSync(key) as string
+	if (raw == null || raw.length == 0) return fallback
+	try {
+		const parsed = JSON.parse<T>(raw)
+		return parsed == null ? fallback : parsed
+	} catch (error) {
+		return fallback
+	}
+}
+
+function writeJson<T>(key: string, value: T) {
+	uni.setStorageSync(key, JSON.stringify(value))
+}
+
+function cloneStudents(): Student[] {
+	return [
+		{
+			id: 'stu-001', name: '林小满', school: '星河实验学校', grade: '五年级',
+			className: '二班', studentNo: '****1026', pendingCount: 2
+		},
+		{
+			id: 'stu-002', name: '林小禾', school: '星河实验学校', grade: '三年级',
+			className: '一班', studentNo: '****2088', pendingCount: 1
+		}
+	]
+}
+
+function baseTasks(studentId: string): TaskItem[] {
+	const suffix = studentId == 'stu-002' ? '（低年级版）' : ''
+	return [
+		{
+			id: 'task-001', title: '《小王子》阅读思考' + suffix, book: '小王子', chapter: '第 1—8 章',
+			teacher: '周老师', description: '阅读指定章节，结合故事细节完成四道思考题。',
+			startAt: '2026-07-20 08:00', deadline: '2026-08-02 22:00', status: 'TODO',
+			answeredCount: 0, totalCount: 4, totalScore: 40
+		},
+		{
+			id: 'task-002', title: '《夏洛的网》主题阅读', book: '夏洛的网', chapter: '第 1—12 章',
+			teacher: '周老师', description: '回顾威尔伯和夏洛的友谊，完成阅读反馈。',
+			startAt: '2026-07-01 08:00', deadline: '2026-07-18 22:00', status: 'COMPLETED',
+			answeredCount: 3, totalCount: 3, totalScore: 30
+		},
+		{
+			id: 'task-003', title: '《城南旧事》预习任务', book: '城南旧事', chapter: '惠安馆',
+			teacher: '陈老师', description: '任务将在下周开放，请先准备纸质书。',
+			startAt: '2026-08-05 08:00', deadline: '2026-08-12 22:00', status: 'UPCOMING',
+			answeredCount: 0, totalCount: 4, totalScore: 40
+		},
+		{
+			id: 'task-004', title: '民间故事阅读记录', book: '中国民间故事', chapter: '自选三篇',
+			teacher: '陈老师', description: '已过截止时间，可查看已完成内容。',
+			startAt: '2026-06-01 08:00', deadline: '2026-06-10 22:00', status: 'OVERDUE',
+			answeredCount: 1, totalCount: 3, totalScore: 30
+		},
+		{
+			id: 'task-005', title: '《草房子》阅读回顾', book: '草房子', chapter: '第一至四章',
+			teacher: '周老师', description: '题目已经完成，系统正在汇总本次阅读评价。',
+			startAt: '2026-07-22 08:00', deadline: '2026-07-30 22:00', status: 'GENERATING',
+			answeredCount: 2, totalCount: 2, totalScore: 20
+		}
+	]
+}
+
+function taskQuestions(taskId: string): Question[] {
+	if (taskId != 'task-001') return [
+		{
+			id: taskId + '-q1', taskId: taskId, type: 'single', typeLabel: '单选题', points: 10,
+			prompt: '这次阅读中，人物最重要的品质是什么？',
+			options: ['勇敢', '友善', '诚实', '坚持'], correctAnswer: '友善',
+			explanation: '人物的关键行动体现了对朋友的关心与帮助。', evidence: '相关章节中，人物主动帮助朋友解决了困难。'
+		}
+	]
+	return [
+		{
+			id: 'task-001-q1', taskId: taskId, type: 'single', typeLabel: '单选题', points: 10,
+			prompt: '小王子离开自己的星球，最直接的原因是什么？',
+			options: ['寻找宝藏', '与玫瑰发生矛盾后想认识更大的世界', '被飞行员邀请', '躲避国王'],
+			correctAnswer: '与玫瑰发生矛盾后想认识更大的世界',
+			explanation: '小王子不懂得如何面对玫瑰的情感，在困惑中决定离开并游历其他星球。',
+			evidence: '他整理火山、给花浇水，随后向玫瑰告别。'
+		},
+		{
+			id: 'task-001-q2', taskId: taskId, type: 'multiple', typeLabel: '多选题', points: 10,
+			prompt: '下面哪些行为体现了小王子的责任感？',
+			options: ['每天清理猴面包树幼苗', '给玫瑰浇水', '整理星球上的火山', '要求别人服从自己'],
+			correctAnswer: '每天清理猴面包树幼苗|给玫瑰浇水|整理星球上的火山',
+			explanation: '照料星球和玫瑰都是小王子主动承担的责任。',
+			evidence: '小王子每天整理自己的星球，清理危险的幼苗，并照顾玫瑰。'
+		},
+		{
+			id: 'task-001-q3', taskId: taskId, type: 'text', typeLabel: '简答题', points: 10,
+			prompt: '你怎样理解“真正重要的东西，用眼睛是看不见的”？请结合一个故事细节回答。',
+			options: [], correctAnswer: '开放题',
+			explanation: '回答应说明情感、责任或关系的价值，并使用故事细节作为证据。',
+			evidence: '狐狸告诉小王子，正因为为玫瑰付出了时间，玫瑰才变得独一无二。'
+		},
+		{
+			id: 'task-001-q4', taskId: taskId, type: 'fill', typeLabel: '填空题', points: 10,
+			prompt: '小王子每天需要清理会威胁星球的______幼苗。',
+			options: [], correctAnswer: '猴面包树',
+			explanation: '猴面包树一旦长大，根会撑裂小王子的星球，所以必须趁幼苗时期及时清理。',
+			evidence: '每天早晨梳洗之后，小王子都会认真辨认并拔掉猴面包树幼苗。'
+		}
+	]
+}
+
+export function createRequestId(): string {
+	return Date.now().toString() + '-' + Math.floor(Math.random() * 100000).toString()
+}
+
+export function isLoggedIn(): boolean {
+	const token = uni.getStorageSync(TOKEN_KEY) as string
+	return token != null && token.length > 0
+}
+
+export function getPhone(): string {
+	const phone = uni.getStorageSync(PHONE_KEY) as string
+	return phone == null ? '' : phone
+}
+
+export function login(phone: string, password: string): boolean {
+	if (phone.length != 11 || password.length < 6) return false
+	uni.setStorageSync(TOKEN_KEY, 'mock-session-' + phone)
+	uni.setStorageSync(PHONE_KEY, phone)
+	if (phone == DEMO_PHONE && !uni.getStorageSync('air_seeded_' + phone)) {
+		writeJson('air_students_' + phone, cloneStudents())
+		uni.setStorageSync(CURRENT_STUDENT_KEY, 'stu-001')
+		uni.setStorageSync('air_seeded_' + phone, '1')
+	}
+	return true
+}
+
+export function register(phone: string, code: string, password: string): boolean {
+	if (phone.length != 11 || code.length != 6 || password.length < 6) return false
+	uni.setStorageSync(TOKEN_KEY, 'mock-session-' + phone)
+	uni.setStorageSync(PHONE_KEY, phone)
+	writeJson('air_students_' + phone, new Array<Student>())
+	uni.removeStorageSync(CURRENT_STUDENT_KEY)
+	return true
+}
+
+export function resetPassword(phone: string, code: string, password: string): boolean {
+	return phone.length == 11 && code.length == 6 && password.length >= 6
+}
+
+export function logout() {
+	uni.removeStorageSync(TOKEN_KEY)
+	uni.removeStorageSync(PHONE_KEY)
+	uni.removeStorageSync(CURRENT_STUDENT_KEY)
+	uni.removeStorageSync(DISPLAY_MODE_KEY)
+}
+
+export function changeLoginPassword(oldPassword: string, newPassword: string): boolean {
+	return oldPassword.length >= 6 && newPassword.length >= 6
+}
+
+export function getStudents(): Student[] {
+	if (!isLoggedIn()) return new Array<Student>()
+	return readJson<Student[]>(userKey('students'), new Array<Student>())
+}
+
+export function getStudent(studentId: string): Student | null {
+	const students = getStudents()
+	for (let i = 0; i < students.length; i++) {
+		if (students[i].id == studentId) return students[i]
+	}
+	return null
+}
+
+export function getCurrentStudentId(): string {
+	const value = uni.getStorageSync(CURRENT_STUDENT_KEY) as string
+	return value == null ? '' : value
+}
+
+export function getCurrentStudent(): Student | null {
+	return getStudent(getCurrentStudentId())
+}
+
+export function selectStudent(studentId: string): boolean {
+	if (getStudent(studentId) == null) return false
+	uni.setStorageSync(CURRENT_STUDENT_KEY, studentId)
+	return true
+}
+
+export function inspectBindCode(code: string): Student | null {
+	let student: Student | null = null
+	if (code.toUpperCase() == 'READ2026') student = cloneStudents()[0]
+	if (code.toUpperCase() == 'BOOK2026') student = cloneStudents()[1]
+	if (student == null) return null
+	uni.setStorageSync(PENDING_BIND_KEY, JSON.stringify(student))
+	return student
+}
+
+export function getPendingStudent(): Student | null {
+	return readJson<Student | null>(PENDING_BIND_KEY, null)
+}
+
+export function clearPendingStudent() {
+	uni.removeStorageSync(PENDING_BIND_KEY)
+}
+
+export function confirmBind(): Student | null {
+	const pending = getPendingStudent()
+	if (pending == null) return null
+	const students = getStudents()
+	for (let i = 0; i < students.length; i++) {
+		if (students[i].id == pending.id) {
+			selectStudent(pending.id)
+			clearPendingStudent()
+			return pending
+		}
+	}
+	students.push(pending)
+	writeJson(userKey('students'), students)
+	if (getCurrentStudentId().length == 0) selectStudent(pending.id)
+	clearPendingStudent()
+	return pending
+}
+
+export function unbindStudent(studentId: string): boolean {
+	const students = getStudents()
+	const next = new Array<Student>()
+	for (let i = 0; i < students.length; i++) {
+		if (students[i].id != studentId) next.push(students[i])
+	}
+	if (next.length == students.length) return false
+	writeJson(userKey('students'), next)
+	if (getCurrentStudentId() == studentId) {
+		if (next.length > 0) selectStudent(next[0].id)
+		else uni.removeStorageSync(CURRENT_STUDENT_KEY)
+	}
+	return true
+}
+
+function getAnswers(taskId: string): AnswerRecord[] {
+	return readJson<AnswerRecord[]>(userKey('answers_' + getCurrentStudentId() + '_' + taskId), new Array<AnswerRecord>())
+}
+
+function saveAnswers(taskId: string, answers: AnswerRecord[]) {
+	writeJson(userKey('answers_' + getCurrentStudentId() + '_' + taskId), answers)
+}
+
+export function getTasks(): TaskItem[] {
+	const student = getCurrentStudent()
+	if (student == null) return new Array<TaskItem>()
+	const tasks = baseTasks(student.id)
+	for (let i = 0; i < tasks.length; i++) {
+		if (tasks[i].id == 'task-001') {
+			const count = getAnswers(tasks[i].id).length
+			tasks[i].answeredCount = count
+			if (count > 0 && count < tasks[i].totalCount) tasks[i].status = 'IN_PROGRESS'
+			if (count >= tasks[i].totalCount) tasks[i].status = 'COMPLETED'
+		}
+	}
+	return tasks
+}
+
+export function getTask(taskId: string): TaskItem | null {
+	const tasks = getTasks()
+	for (let i = 0; i < tasks.length; i++) {
+		if (tasks[i].id == taskId) return tasks[i]
+	}
+	return null
+}
+
+export function getQuestions(taskId: string): Question[] {
+	if (getTask(taskId) == null) return new Array<Question>()
+	return taskQuestions(taskId)
+}
+
+export function getAnswer(taskId: string, questionId: string): AnswerRecord | null {
+	const answers = getAnswers(taskId)
+	for (let i = 0; i < answers.length; i++) {
+		if (answers[i].questionId == questionId) return answers[i]
+	}
+	return null
+}
+
+export function submitAnswer(taskId: string, question: Question, answer: string, requestId: string): AnswerRecord | null {
+	const task = getTask(taskId)
+	if (task == null || task.status == 'UPCOMING' || task.status == 'OVERDUE') return null
+	const previous = getAnswer(taskId, question.id)
+	if (previous != null) return previous
+	let score = question.points
+	if (question.type == 'single' && answer != question.correctAnswer) score = 4
+	if (question.type == 'multiple' && answer != question.correctAnswer) score = 6
+	if (question.type == 'fill' && answer != question.correctAnswer) score = 6
+	if (question.type == 'text') score = answer.length >= 35 ? 9 : 7
+	const record: AnswerRecord = {
+		questionId: question.id,
+		requestId: requestId,
+		answer: answer,
+		score: score,
+		maxScore: question.points,
+		contentScore: Math.min(10, score),
+		evidenceScore: question.type == 'text' ? (answer.length >= 35 ? 8 : 6) : Math.min(10, score),
+		expressionScore: question.type == 'text' ? (answer.length >= 20 ? 9 : 6) : Math.min(10, score),
+		comment: score >= 9 ? '回答准确，而且抓住了故事中的关键细节。' : '已经理解了主要内容，还可以补充更具体的故事依据。',
+		suggestion: question.type == 'text' ? '试着用“观点—故事细节—解释”的顺序组织答案。' : '再读一遍相关段落，留意人物行动背后的原因。',
+		teacherComment: question.type == 'text' ? '你的观点很清楚。下次可以把引用的情节交代得更具体一些。' : '',
+		evaluationSource: question.type == 'text' ? '教师最终评价' : 'AI 原始评价',
+		submittedAt: new Date().toISOString()
+	}
+	const answers = getAnswers(taskId)
+	answers.push(record)
+	saveAnswers(taskId, answers)
+	removeDraft(taskId, question.id)
+	return record
+}
+
+export function getDraft(taskId: string, questionId: string): string {
+	const value = uni.getStorageSync(userKey('draft_' + getCurrentStudentId() + '_' + taskId + '_' + questionId)) as string
+	return value == null ? '' : value
+}
+
+export function saveDraft(taskId: string, questionId: string, value: string) {
+	uni.setStorageSync(userKey('draft_' + getCurrentStudentId() + '_' + taskId + '_' + questionId), value)
+}
+
+export function removeDraft(taskId: string, questionId: string) {
+	uni.removeStorageSync(userKey('draft_' + getCurrentStudentId() + '_' + taskId + '_' + questionId))
+}
+
+export function getReport(taskId: string): Report | null {
+	const task = getTask(taskId)
+	if (task == null) return null
+	if (taskId == 'task-002') return {
+		taskId: task.id, taskTitle: task.title, completedAt: '2026-07-16 19:32', score: 27, totalScore: 30,
+		contentScore: 92, evidenceScore: 86, expressionScore: 90,
+		summary: '能够准确理解人物关系，并用情节说明友谊与承诺的意义。',
+		strength: '善于发现人物行动与情感变化之间的联系。',
+		improvement: '引用原文时可以更准确地交代情节发生的背景。',
+		nextStep: '下一次阅读时，尝试为每章记录一个最能表现人物变化的细节。', source: 'AI 评价'
+	}
+	const answers = getAnswers(taskId)
+	if (answers.length < task.totalCount) return null
+	let score = 0
+	let content = 0
+	let evidence = 0
+	let expression = 0
+	for (let i = 0; i < answers.length; i++) {
+		score += answers[i].score
+		content += answers[i].contentScore
+		evidence += answers[i].evidenceScore
+		expression += answers[i].expressionScore
+	}
+	return {
+		taskId: task.id, taskTitle: task.title, completedAt: '刚刚', score: score, totalScore: task.totalScore,
+		contentScore: Math.round(content / answers.length * 10),
+		evidenceScore: Math.round(evidence / answers.length * 10),
+		expressionScore: Math.round(expression / answers.length * 10),
+		summary: '你认真完成了本次阅读任务，能够理解主要情节，并开始主动使用文本证据。',
+		strength: '回答完整，能抓住人物的关键行动。',
+		improvement: '开放题可以补充更具体的章节细节，让观点更有说服力。',
+		nextStep: '继续使用“观点—证据—解释”三步法完成阅读记录。', source: 'AI 评价'
+	}
+}
+
+export function getGrowthSummary(): GrowthSummary {
+	const report = getReport('task-001')
+	if (report == null) return { completedCount: 1, averageScore: 90, contentScore: 92, evidenceScore: 86, expressionScore: 90 }
+	return {
+		completedCount: 2,
+		averageScore: Math.round(((27 / 30) * 100 + (report.score / report.totalScore) * 100) / 2),
+		contentScore: Math.round((92 + report.contentScore) / 2),
+		evidenceScore: Math.round((86 + report.evidenceScore) / 2),
+		expressionScore: Math.round((90 + report.expressionScore) / 2)
+	}
+}
+
+export function getDisplayMode(): string {
+	const mode = uni.getStorageSync(DISPLAY_MODE_KEY) as string
+	return mode == 'parent' ? 'parent' : 'student'
+}
+
+export function setDisplayMode(mode: string) {
+	uni.setStorageSync(DISPLAY_MODE_KEY, mode == 'parent' ? 'parent' : 'student')
+}
+
+export function hasSecondaryPassword(): boolean {
+	const password = uni.getStorageSync(userKey(SECONDARY_PASSWORD_KEY)) as string
+	return password != null && /^\d{4,12}$/.test(password)
+}
+
+export function setSecondaryPassword(password: string): boolean {
+	if (!/^\d{4,12}$/.test(password)) return false
+	uni.setStorageSync(userKey(SECONDARY_PASSWORD_KEY), password)
+	return true
+}
+
+export function verifySecondaryPassword(password: string): boolean {
+	const saved = uni.getStorageSync(userKey(SECONDARY_PASSWORD_KEY)) as string
+	if (saved == null || saved.length == 0) return false
+	return password == saved
+}
+
+export function isWechatBound(): boolean {
+	const value = uni.getStorageSync(userKey(WECHAT_BOUND_KEY)) as string
+	return value == '1'
+}
+
+export function bindWechatIdentity() {
+	uni.setStorageSync(userKey(WECHAT_BOUND_KEY), '1')
+}
+
+export function maskedPhone(): string {
+	const phone = getPhone()
+	if (phone.length != 11) return ''
+	return phone.substring(0, 3) + '****' + phone.substring(7)
+}
+
+export function taskStatusLabel(status: string): string {
+	if (status == 'UPCOMING') return '待开始'
+	if (status == 'TODO') return '待完成'
+	if (status == 'IN_PROGRESS') return '进行中'
+	if (status == 'GENERATING') return '评价生成中'
+	if (status == 'COMPLETED') return '已完成'
+	if (status == 'OVERDUE') return '逾期未完成'
+	return '状态更新中'
+}

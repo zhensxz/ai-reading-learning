@@ -1,0 +1,32 @@
+<template>
+	<view class="page page-fill conflict-page">
+		<view class="conflict-mark"><text class="conflict-letter">!</text></view>
+		<text class="title">需要确认账户</text>
+		<text class="muted center-copy">当前微信身份和手机号可能关联到不同账户。为保护学生数据，我们不会自动合并。</text>
+		<view class="card info-card">
+			<text class="card-title">你可以这样处理</text>
+			<view class="step"><text class="step-number">1</text><text class="body flex-1">重新验证你常用的手机号和原账户密码。</text></view>
+			<view class="step"><text class="step-number">2</text><text class="body flex-1">仍无法确认时，记录问题编号并联系学校管理员。</text></view>
+			<view class="ticket"><text class="muted">问题编号</text><text class="ticket-id">WX-ACCOUNT-2026</text></view>
+		</view>
+		<button class="primary-button" @click="retry">重新验证手机号</button>
+		<button class="secondary-button" @click="cancel">取消本次关联</button>
+	</view>
+</template>
+
+<script setup lang="uts">
+	function retry() { uni.redirectTo({ url: '/pages/auth/wechat/bind-phone?ticket=mock-wechat-ticket' }) }
+	function cancel() { uni.reLaunch({ url: '/pages/auth/login' }) }
+</script>
+
+<style>
+	.conflict-page { align-items: center; justify-content: center; padding-left: 22px; padding-right: 22px; }
+	.conflict-mark { width: 70px; height: 70px; margin-bottom: 20px; border-radius: 23px; background-color: #fff4db; align-items: center; justify-content: center; }
+	.conflict-letter { color: #835b05; font-size: 30px; font-weight: 700; }
+	.center-copy { max-width: 320px; margin-top: 10px; text-align: center; }
+	.info-card { width: 100%; margin-top: 28px; box-sizing: border-box; }
+	.step { margin-top: 16px; flex-direction: row; align-items: flex-start; }
+	.step-number { width: 26px; height: 26px; margin-right: 10px; border-radius: 13px; background-color: #edf6ef; color: #1f5b45; font-size: 13px; font-weight: 700; line-height: 26px; text-align: center; }
+	.ticket { margin-top: 18px; padding: 12px; border-radius: 12px; background-color: #f6faf5; }
+	.ticket-id { margin-top: 3px; color: #173428; font-size: 15px; font-weight: 700; }
+</style>

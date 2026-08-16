@@ -1,0 +1,36 @@
+import { debugLog } from '@/utils/debug-log.uts'
+
+export function goLogin() {
+	debugLog('NAV', 'reLaunch -> /pages/auth/login')
+	uni.reLaunch({ url: '/pages/auth/login' })
+}
+
+export function goHome() {
+	debugLog('NAV', 'switchTab -> /pages/home/index')
+	uni.switchTab({ url: '/pages/home/index' })
+}
+
+export function goStudentEntry(studentCount: number) {
+	debugLog('NAV', 'selecting post-login route studentCount=' + studentCount.toString())
+	if (studentCount == 0) {
+		debugLog('NAV', 'reLaunch -> /pages/binding/empty (login succeeded, no bound students)')
+		uni.reLaunch({ url: '/pages/binding/empty' })
+	} else if (studentCount == 1) {
+		goHome()
+	} else {
+		debugLog('NAV', 'reLaunch -> /pages/student/select')
+		uni.reLaunch({ url: '/pages/student/select' })
+	}
+}
+
+export function openTask(taskId: string) {
+	uni.navigateTo({ url: '/pages/tasks/detail?taskId=' + taskId })
+}
+
+export function openAnswer(taskId: string) {
+	uni.navigateTo({ url: '/pages/tasks/answer-chat?taskId=' + taskId })
+}
+
+export function openReport(taskId: string) {
+	uni.navigateTo({ url: '/pages/tasks/report-real?taskId=' + taskId })
+}

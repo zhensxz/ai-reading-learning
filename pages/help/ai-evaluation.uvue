@@ -1,0 +1,48 @@
+<template>
+	<scroll-view class="page page-scroll" scroll-y>
+		<view class="hero ai-hero">
+			<text class="white-muted">评价说明</text>
+			<text class="hero-title">AI帮助你看见阅读过程</text>
+			<text class="white-muted hero-copy">它提供及时建议，但不是对学生能力或人格的最终判断。</text>
+		</view>
+		<view class="card">
+			<text class="card-title">AI评价能做什么</text>
+			<view class="point"><text class="point-mark">✓</text><text class="body flex-1">根据当前答案给出内容理解、证据使用和表达完整性的建议。</text></view>
+			<view class="point"><text class="point-mark">✓</text><text class="body flex-1">指出可以继续阅读或补充证据的方向。</text></view>
+		</view>
+		<view class="card warning-card">
+			<text class="card-title">AI评价不能替代什么</text>
+			<text class="body card-copy">AI可能遗漏语境或理解偏差，不能替代教师的专业判断，也不能用来给学生贴固定能力标签。</text>
+		</view>
+		<text class="section-title">三个评价维度</text>
+		<view class="dimension-card"><view class="dimension-icon">理</view><view class="flex-1"><text class="card-title">内容理解</text><text class="muted">是否理解人物、情节、主题和因果关系。</text></view></view>
+		<view class="dimension-card"><view class="dimension-icon evidence-icon">证</view><view class="flex-1"><text class="card-title">证据使用</text><text class="muted">是否用故事细节或原文依据支持观点。</text></view></view>
+		<view class="dimension-card"><view class="dimension-icon expression-icon">表</view><view class="flex-1"><text class="card-title">表达完整性</text><text class="muted">观点、证据和解释是否清楚完整。</text></view></view>
+		<view class="card source-card">
+			<text class="card-title">教师最终评价</text>
+			<text class="body card-copy">教师后续调整评价时，页面会优先展示“教师最终评价”，同时保留可折叠查看的“AI原始评价”。</text>
+			<text class="link feedback-link" @click="goFeedback">对评价有疑问？提交反馈 →</text>
+		</view>
+		<view class="safe-bottom-space"></view>
+	</scroll-view>
+</template>
+
+<script setup lang="uts">
+	function goFeedback() { uni.navigateTo({ url: '/pages/help/feedback' }) }
+</script>
+
+<style>
+	.ai-hero { padding-top: 24px; padding-bottom: 24px; }
+	.hero-title { margin: 6px 0 9px; color: #ffffff; font-size: 25px; font-weight: 700; line-height: 34px; }
+	.hero-copy { max-width: 300px; }
+	.point { margin-top: 14px; flex-direction: row; align-items: flex-start; }
+	.point-mark { width: 24px; height: 24px; margin-right: 10px; border-radius: 12px; background-color: #edf6ef; color: #1f5b45; font-size: 12px; font-weight: 700; line-height: 24px; text-align: center; }
+	.warning-card { background-color: #fff8e6; }
+	.card-copy { margin-top: 8px; }
+	.dimension-card { margin-top: 12px; padding: 16px; border: 1px solid #dfe9e2; border-radius: 18px; background-color: #ffffff; flex-direction: row; align-items: center; }
+	.dimension-icon { width: 44px; height: 44px; margin-right: 12px; border-radius: 14px; background-color: #e6f3ea; color: #1f5b45; font-size: 15px; font-weight: 700; line-height: 44px; text-align: center; }
+	.evidence-icon { background-color: #fff4d8; color: #835b05; }
+	.expression-icon { background-color: #eef1f7; color: #465a72; }
+	.source-card { border-left: 4px solid #9bcb70; }
+	.feedback-link { margin-top: 16px; text-align: right; }
+</style>

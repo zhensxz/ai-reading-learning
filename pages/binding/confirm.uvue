@@ -1,0 +1,57 @@
+<template>
+	<view class="page page-with-action">
+		<text class="title">确认学生信息</text>
+		<text class="muted">请核对脱敏信息，确认无误后再绑定。</text>
+		<view v-if="student != null" class="card student-card">
+			<view class="avatar"><text class="avatar-text">{{ student.name.substring(0, 1) }}</text></view>
+			<text class="student-name">{{ student.name }}</text>
+			<text class="muted">{{ student.school }}</text>
+			<text class="body">{{ student.grade }} · {{ student.className }}</text>
+			<text class="muted">学号 {{ student.studentNo }}</text>
+		</view>
+		<view v-else class="card empty"><text class="muted">待确认信息已失效，请重新验证绑定码。</text></view>
+		<view class="fixed-action">
+			<button class="primary-button" :disabled="student == null || loading" @click="confirm">{{ loading ? '绑定中…' : '确认绑定' }}</button>
+			<button class="secondary-button" @click="cancel">不是这个学生</button>
+			<view :style="'height:' + safeBottom + 'px'"></view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import type { Student } from '@/types/models.uts'
+	import { clearPendingStudent, confirmBind, getPendingStudent, getStudents } from '@/api/mock-backend.uts'
+	import { getSafeBottomInset } from '@/utils/device.uts'
+	import { USE_MOCK_API } from '@/config/runtime.uts'
+	const student = ref<Student | null>(null)
+	const loading = ref(false)
+	const safeBottom = getSafeBottomInset()
+	onMounted(() => { student.value = getPendingStudent() })
+
+	function confirm() {
+		if (!USE_MOCK_API) { uni.showToast({ title: '真实绑定流程已改为直接提交绑定码', icon: 'none' }); return }
+		loading.value = true
+		setTimeout(() => {
+			loading.value = false
+			const result = confirmBind()
+			if (result == null) {
+				uni.showToast({ title: '绑定信息已失效', icon: 'none' })
+				return
+			}
+			if (getStudents().length == 1) uni.switchTab({ url: '/pages/home/index' })
+			else uni.reLaunch({ url: '/pages/student/select' })
+		}, 350)
+	}
+	function cancel() {
+		clearPendingStudent()
+		uni.navigateBack()
+	}
+</script>
+
+<style>
+	.page-with-action { padding-bottom: 182px; }
+	.student-card { align-items: center; padding-top: 28px; padding-bottom: 28px; }
+	.avatar { width: 64px; height: 64px; margin-bottom: 14px; border-radius: 32px; background-color: #e9f6ed; align-items: center; justify-content: center; }
+	.avatar-text { color: #2f7d4a; font-size: 25px; font-weight: 700; }
+	.student-name { margin-bottom: 5px; font-size: 21px; font-weight: 700; }
+</style>

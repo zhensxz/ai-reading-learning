@@ -1,0 +1,26 @@
+import { setModePasswordRequest, verifyModePasswordRequest } from '@/api/mode-api.uts'
+import type { ApiRequestController } from '@/api/http-client.uts'
+import { ReadingApiError } from '@/types/errors.uts'
+
+const DISPLAY_MODE_KEY = 'air_display_mode'
+
+export function getDisplayMode(): string {
+	const mode = uni.getStorageSync(DISPLAY_MODE_KEY) as string
+	return mode == 'parent' ? 'parent' : 'student'
+}
+
+export function setDisplayMode(mode: string) {
+	uni.setStorageSync(DISPLAY_MODE_KEY, mode == 'parent' ? 'parent' : 'student')
+}
+
+export async function configureModePassword(accountPassword: string, secondaryPassword: string, confirmSecondaryPassword: string, controller: ApiRequestController | null = null): Promise<void> {
+	await setModePasswordRequest(accountPassword, secondaryPassword, confirmSecondaryPassword, controller)
+}
+
+export async function verifyAndEnterParentMode(secondaryPassword: string, controller: ApiRequestController | null = null): Promise<void> {
+	const response = await verifyModePasswordRequest(secondaryPassword, controller)
+	if (!response.verified || response.mode != 'PARENT') {
+		throw new ReadingApiError('PROTOCOL', '二级密码验证响应无效', '', 200, false, 'NONE')
+	}
+	setDisplayMode('parent')
+}

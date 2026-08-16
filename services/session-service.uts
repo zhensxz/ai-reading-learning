@@ -1,0 +1,95 @@
+import type { LoginResponse, ReadingUserResponse } from '@/types/api-models.uts'
+import { debugLog } from '@/utils/debug-log.uts'
+import { resetTabVisitHistory } from '@/utils/tab-swipe.uts'
+
+const TOKEN_KEY = 'reading_access_token'
+const TOKEN_EXPIRES_KEY = 'reading_token_expires_at'
+const USER_ID_KEY = 'reading_user_id'
+const PHONE_MASK_KEY = 'reading_phone_mask'
+const DISPLAY_NAME_KEY = 'reading_display_name'
+const AVATAR_KEY = 'reading_avatar'
+const CURRENT_STUDENT_KEY = 'reading_current_student_id'
+const STUDENTS_CACHE_KEY = 'reading_students_cache'
+
+function maskPhone(phone: string): string {
+	if (phone.length != 11) return ''
+	return phone.substring(0, 3) + '****' + phone.substring(7)
+}
+
+export function saveSession(result: LoginResponse, phone: string) {
+	debugLog('SESSION', 'saving authenticated session userId=' + result.user.userId.toString() + ' token=present')
+	uni.setStorageSync(TOKEN_KEY, result.accessToken)
+	uni.setStorageSync(TOKEN_EXPIRES_KEY, (Date.now() + result.expiresIn * 1000).toString())
+	saveProfileIdentity(result.user, phone)
+}
+
+export function saveProfileIdentity(user: ReadingUserResponse, fallbackPhone: string = '') {
+	uni.setStorageSync(USER_ID_KEY, user.userId.toString())
+	uni.setStorageSync(PHONE_MASK_KEY, user.phoneNumber.length > 0 ? user.phoneNumber : maskPhone(fallbackPhone))
+	uni.setStorageSync(DISPLAY_NAME_KEY, user.displayName)
+	uni.setStorageSync(AVATAR_KEY, user.avatar ?? '')
+}
+
+export function getAccessToken(): string {
+	const token = uni.getStorageSync(TOKEN_KEY) as string
+	return token == null ? '' : token
+}
+
+export function getCurrentUserId(): string {
+	const userId = uni.getStorageSync(USER_ID_KEY) as string
+	return userId == null ? '' : userId
+}
+
+export function hasLocalSession(): boolean {
+	// 服务端会对同一 Token 滑动续期，本地初始 expiresIn 不能作为强制退出依据。
+	return getAccessToken().length > 0
+}
+
+export function getMaskedPhone(): string {
+	const phone = uni.getStorageSync(PHONE_MASK_KEY) as string
+	return phone == null ? '' : phone
+}
+
+export function getDisplayName(): string {
+	const name = uni.getStorageSync(DISPLAY_NAME_KEY) as string
+	return name == null ? '' : name
+}
+
+export function clearSession() {
+	debugLog('SESSION', 'clearing local token, profile and student cache')
+	resetTabVisitHistory()
+	uni.removeStorageSync(TOKEN_KEY)
+	uni.removeStorageSync(TOKEN_EXPIRES_KEY)
+	uni.removeStorageSync(USER_ID_KEY)
+	uni.removeStorageSync(PHONE_MASK_KEY)
+	uni.removeStorageSync(DISPLAY_NAME_KEY)
+	uni.removeStorageSync(AVATAR_KEY)
+	uni.removeStorageSync(CURRENT_STUDENT_KEY)
+	uni.removeStorageSync(STUDENTS_CACHE_KEY)
+	// 家长模式只属于当前登录会话，退出或鉴权失效后必须恢复学生模式。
+	uni.removeStorageSync('air_display_mode')
+}
+
+let authRedirecting = false
+
+export function redirectToLogin(message: string = '') {
+	if (authRedirecting) {
+		debugLog('SESSION', 'login redirect already in progress; duplicate request ignored')
+		return
+	}
+	debugLog('SESSION', 'redirecting to login reason=' + (message.length > 0 ? message : 'local session missing'))
+	authRedirecting = true
+	clearSession()
+	// 启动恢复阶段不能依赖延时回调，否则旧账号失效时可能一直停留在启动页。
+	uni.reLaunch({
+		url: '/pages/auth/login',
+		success: () => {
+			if (message.length > 0) uni.showToast({ title: message, icon: 'none' })
+		},
+		complete: () => { authRedirecting = false }
+	})
+}
+
+export function handleAuthenticationExpired() {
+	redirectToLogin('登录状态已过期，请重新登录')
+}

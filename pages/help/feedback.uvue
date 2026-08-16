@@ -1,0 +1,74 @@
+<template>
+	<scroll-view class="page page-scroll" scroll-y>
+		<text class="title">帮助与反馈</text>
+		<text class="muted intro">绑定问题可先联系任课教师；账号或数据权限问题请联系学校管理员。</text>
+
+		<text class="section-title">常见问题</text>
+		<view v-for="item in faqs" :key="item.id" class="card faq-card" @click="toggleFaq(item.id)">
+			<view class="row-between"><text class="card-title flex-1">{{ item.question }}</text><text class="faq-toggle">{{ expandedFaq == item.id ? '−' : '+' }}</text></view>
+			<text v-if="expandedFaq == item.id" class="body faq-answer">{{ item.answer }}</text>
+		</view>
+
+		<text class="section-title">提交问题</text>
+		<view v-if="ticketId.length == 0" class="card form-card">
+			<text class="label form-first-label">问题类型</text>
+			<scroll-view class="category-scroll" scroll-x :show-scrollbar="false">
+				<view class="category-row"><view v-for="item in categories" :key="item" class="category" :class="category == item ? 'category-active' : ''" @click="category = item"><text :class="category == item ? 'category-text-active' : 'category-text'">{{ item }}</text></view></view>
+			</scroll-view>
+			<text class="label">问题描述</text>
+			<textarea v-model="description" class="textarea feedback-textarea" maxlength="500" :adjust-position="true" placeholder="请说明发生了什么，以及你希望得到什么帮助。不要填写密码或验证码。" />
+			<view class="row-between"><text class="muted">自动附带应用版本和平台，不包含学生答案。</text><text class="muted">{{ description.length }}/500</text></view>
+			<button class="primary-button" :disabled="submitting" @click="submit">{{ submitting ? '正在提交…' : '提交反馈' }}</button>
+		</view>
+		<view v-else class="card success-card">
+			<view class="success-mark"><text class="success-text">✓</text></view>
+			<text class="card-title">反馈已提交</text>
+			<text class="muted success-copy">请保存问题编号，学校管理员可以用它查询处理进度。</text>
+			<text class="ticket-id">{{ ticketId }}</text>
+			<button class="secondary-button" @click="resetForm">继续提交其他问题</button>
+		</view>
+		<view class="safe-bottom-space"></view>
+	</scroll-view>
+</template>
+
+<script setup lang="uts">
+	const categories = ['学生绑定', '登录账户', '阅读任务', 'AI评价', '其他']
+	const category = ref('学生绑定')
+	const description = ref('')
+	const submitting = ref(false)
+	const ticketId = ref('')
+	const expandedFaq = ref('')
+	const faqs = [
+		{ id: 'bind', question: '绑定码无效怎么办？', answer: '请确认绑定码没有输入空格，并向任课教师核对是否已使用或过期。' },
+		{ id: 'answer', question: '提交后还能修改答案吗？', answer: '不能。每道题只允许提交一次；网络超时时系统会先查询是否已经保存。' },
+		{ id: 'evaluation', question: 'AI评价一直没有生成怎么办？', answer: '答案已经保存时不需要重新作答。可以返回任务列表，稍后刷新评价或报告。' }
+	]
+
+	function toggleFaq(id: string) { expandedFaq.value = expandedFaq.value == id ? '' : id }
+	function submit() {
+		if (description.value.trim().length < 10) { uni.showToast({ title: '请至少填写10个字的问题描述', icon: 'none' }); return }
+		submitting.value = true
+		setTimeout(() => { submitting.value = false; ticketId.value = 'AIR-' + Date.now().toString().substring(5) }, 450)
+	}
+	function resetForm() { ticketId.value = ''; description.value = ''; category.value = '学生绑定' }
+</script>
+
+<style>
+	.intro { margin-top: 6px; }
+	.faq-card { padding-top: 16px; padding-bottom: 16px; }
+	.faq-toggle { margin-left: 12px; color: #1f5b45; font-size: 24px; }
+	.faq-answer { margin-top: 12px; padding-top: 12px; border-top: 1px solid #e5ece7; }
+	.form-first-label { margin-top: 0; }
+	.category-scroll { width: 100%; margin-top: 10px; white-space: nowrap; }
+	.category-row { flex-direction: row; }
+	.category { margin-right: 8px; padding: 8px 13px; border-radius: 16px; background-color: #eef2ef; }
+	.category-active { background-color: #1f5b45; }
+	.category-text { color: #53655b; font-size: 13px; }
+	.category-text-active { color: #ffffff; font-size: 13px; }
+	.feedback-textarea { min-height: 150px; }
+	.success-card { align-items: center; padding-top: 26px; padding-bottom: 24px; }
+	.success-mark { width: 54px; height: 54px; margin-bottom: 14px; border-radius: 27px; background-color: #e6f3ea; align-items: center; justify-content: center; }
+	.success-text { color: #1f5b45; font-size: 22px; font-weight: 700; }
+	.success-copy { margin-top: 8px; text-align: center; }
+	.ticket-id { margin-top: 12px; color: #173428; font-size: 20px; font-weight: 700; letter-spacing: 1px; }
+</style>

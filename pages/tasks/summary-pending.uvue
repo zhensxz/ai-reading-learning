@@ -1,0 +1,266 @@
+<template>
+	<view class="summary-page">
+		<AppStateView v-if="!mockMode" symbol="…" title="总体报告暂未开放" description="答案状态以真实逐题接口为准；后端尚未提供总体报告查询接口。" action="返回任务列表" @action="goTasks" />
+		<scroll-view v-else-if="task != null" class="summary-scroll" scroll-y>
+			<view class="summary-content">
+				<view class="completion-pill">
+					<text class="completion-pill-copy">✓ {{ answeredText }} 道回答已安全保存</text>
+				</view>
+
+				<view class="summary-conversation">
+					<view class="summary-rail">
+						<view class="rail-mark"><text class="rail-mark-text">AI</text></view>
+						<view class="rail-stem"></view>
+					</view>
+					<view class="summary-bubble flex-1">
+						<text class="message-role">AI伴读</text>
+						<text class="summary-title">这次的问题已经全部完成</text>
+						<text class="task-name">{{ taskTitle }}</text>
+						<view class="typing-card" :class="failed ? 'typing-card-failed' : ''">
+							<view class="typing-dots">
+								<view class="typing-dot"></view>
+								<view class="typing-dot typing-dot-soft"></view>
+								<view class="typing-dot typing-dot-faint"></view>
+							</view>
+							<view class="typing-copy-box flex-1">
+								<text class="typing-title">{{ failed ? '总体评价暂未生成' : '正在整理总体评价…' }}</text>
+								<text class="typing-copy">{{ failed ? '逐题回答和评价都已保存，可以重新查询或稍后查看。' : '我正在汇总每道题的表现，很快就能看到完整报告。' }}</text>
+							</view>
+						</view>
+						<button v-if="failed" class="retry-button" @click="startPolling">重新查询总体评价</button>
+					</view>
+				</view>
+
+				<view class="safe-note">
+					<text class="safe-note-title">可以放心离开</text>
+					<text class="safe-note-copy">总体评价在后台整理，不会影响已经保存的答案。稍后可从“任务”页面查看报告。</text>
+				</view>
+			</view>
+		</scroll-view>
+
+		<AppStateView v-else symbol="!" title="任务状态暂不可用" description="回答数据不会因此丢失，请返回任务列表刷新。" action="返回任务列表" @action="goTasks" />
+
+		<view v-if="mockMode && task != null" class="summary-actions">
+			<button class="home-button" @click="goHome">返回工作台</button>
+			<text class="later-link" @click="goTasks">稍后从任务列表查看</text>
+			<view :style="'height:' + safeBottom + 'px'"></view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import AppStateView from '@/components/app-state-view/app-state-view.uvue'
+	import type { TaskItem } from '@/types/models.uts'
+	import { getReport, getTask } from '@/api/mock-backend.uts'
+	import { getSafeBottomInset } from '@/utils/device.uts'
+	import { USE_MOCK_API } from '@/config/runtime.uts'
+
+	const taskId = ref('')
+	const task = ref<TaskItem | null>(null)
+	const failed = ref(false)
+	const mockMode = USE_MOCK_API
+	const safeBottom = getSafeBottomInset()
+	let timer = 0
+
+	const taskTitle = computed(() => task.value == null ? '本次阅读任务' : task.value.title)
+	const answeredText = computed(() => task.value == null ? '0' : task.value.answeredCount.toString())
+
+	function startPolling() {
+		failed.value = false
+		if (timer != 0) clearTimeout(timer)
+		timer = setTimeout(() => {
+			timer = 0
+			if (getReport(taskId.value) != null) {
+				uni.redirectTo({ url: '/pages/tasks/report?taskId=' + taskId.value })
+			} else {
+				failed.value = true
+			}
+		}, 1200)
+	}
+
+	function goHome() { uni.switchTab({ url: '/pages/home/index' }) }
+	function goTasks() { uni.switchTab({ url: '/pages/tasks/index' }) }
+
+	onLoad((options) => {
+		if (!mockMode) return
+		taskId.value = options['taskId'] ?? ''
+		task.value = getTask(taskId.value)
+		startPolling()
+	})
+
+	onUnload(() => { if (timer != 0) clearTimeout(timer) })
+</script>
+
+<style>
+	.summary-page {
+		height: 100%;
+		background-color: #f6faf5;
+	}
+	.summary-scroll {
+		flex: 1;
+		height: 0;
+	}
+	.summary-content {
+		padding: 24px 16px 150px;
+		box-sizing: border-box;
+	}
+	.completion-pill {
+		margin: 0 auto 20px;
+		padding: 7px 12px;
+		border-radius: 16px;
+		background-color: #e3f1df;
+	}
+	.completion-pill-copy {
+		color: #2f7049;
+		font-size: 12px;
+		font-weight: 700;
+		line-height: 18px;
+		text-align: center;
+	}
+	.summary-conversation {
+		flex-direction: row;
+		align-items: stretch;
+	}
+	.summary-rail {
+		width: 34px;
+		margin-right: 8px;
+		align-items: center;
+	}
+	.rail-mark {
+		width: 28px;
+		height: 34px;
+		border-radius: 7px 7px 11px 11px;
+		background-color: #9bcb70;
+		align-items: center;
+		justify-content: center;
+	}
+	.rail-mark-text {
+		color: #173428;
+		font-size: 10px;
+		font-weight: 700;
+	}
+	.rail-stem {
+		width: 3px;
+		min-height: 80px;
+		flex: 1;
+		background-color: #cfe5c8;
+	}
+	.summary-bubble {
+		min-width: 0;
+		padding: 17px;
+		border: 1px solid #d5e8da;
+		border-radius: 6px 20px 20px 20px;
+		background-color: #e9f6ed;
+		box-shadow: 0 7px 20px rgba(31, 91, 69, 0.07);
+		box-sizing: border-box;
+	}
+	.message-role {
+		color: #2a684b;
+		font-size: 11px;
+		font-weight: 700;
+		line-height: 17px;
+	}
+	.summary-title {
+		margin-top: 7px;
+		color: #173428;
+		font-size: 21px;
+		font-weight: 700;
+		line-height: 30px;
+	}
+	.task-name {
+		margin-top: 4px;
+		color: #5b7063;
+		font-size: 13px;
+		line-height: 20px;
+	}
+	.typing-card {
+		margin-top: 18px;
+		padding: 13px;
+		border-radius: 14px;
+		background-color: #f8fcf8;
+		flex-direction: row;
+		align-items: center;
+	}
+	.typing-card-failed { background-color: #fff4dd; }
+	.typing-dots {
+		margin-right: 11px;
+		flex-direction: row;
+	}
+	.typing-dot {
+		width: 7px;
+		height: 7px;
+		margin-right: 4px;
+		border-radius: 4px;
+		background-color: #3e8057;
+	}
+	.typing-dot-soft { background-color: #77aa6a; }
+	.typing-dot-faint { background-color: #b1d49e; }
+	.typing-copy-box { min-width: 0; }
+	.typing-title {
+		color: #29483a;
+		font-size: 14px;
+		font-weight: 700;
+		line-height: 21px;
+	}
+	.typing-copy {
+		margin-top: 3px;
+		color: #66796d;
+		font-size: 11px;
+		line-height: 18px;
+	}
+	.retry-button {
+		height: 46px;
+		margin-top: 14px;
+		border-radius: 14px;
+		background-color: #1f5b45;
+		color: #ffffff;
+		font-size: 14px;
+		font-weight: 700;
+		line-height: 46px;
+	}
+	.retry-button::after { border: none; }
+	.safe-note {
+		margin: 18px 0 0 42px;
+		padding: 13px 14px;
+		border-radius: 14px;
+		background-color: #eef3ef;
+	}
+	.safe-note-title {
+		color: #496153;
+		font-size: 12px;
+		font-weight: 700;
+		line-height: 18px;
+	}
+	.safe-note-copy {
+		margin-top: 4px;
+		color: #708078;
+		font-size: 11px;
+		line-height: 18px;
+	}
+	.summary-actions {
+		padding: 10px 16px 8px;
+		border-top: 1px solid #dce7df;
+		background-color: #fbfdfb;
+		align-items: center;
+		box-sizing: border-box;
+	}
+	.home-button {
+		width: 100%;
+		height: 50px;
+		margin: 0;
+		border-radius: 15px;
+		background-color: #1f5b45;
+		color: #ffffff;
+		font-size: 15px;
+		font-weight: 700;
+		line-height: 50px;
+	}
+	.home-button::after { border: none; }
+	.later-link {
+		min-height: 36px;
+		padding-top: 9px;
+		color: #456a55;
+		font-size: 12px;
+		line-height: 20px;
+	}
+</style>

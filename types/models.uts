@@ -1,0 +1,143 @@
+export type Student = {
+	id: string,
+	name: string,
+	school: string,
+	grade: string,
+	className: string,
+	studentNo: string,
+	schoolId?: string,
+	classId?: string,
+	pendingCount: number
+}
+
+export type TaskItem = {
+	id: string,
+	taskStudentId?: string,
+	title: string,
+	book: string,
+	chapter: string,
+	teacher: string,
+	description: string,
+	startAt: string,
+	deadline: string,
+	status: string,
+	answeredCount: number,
+	totalCount: number,
+	totalScore: number,
+	canContinue?: boolean,
+	summaryStatus?: string
+}
+
+export type ReadingQuestionOption = {
+	key: string,
+	text: string
+}
+
+export type ReadingQuestion = {
+	id: string,
+	sortNo: number,
+	type: string,
+	typeLabel: string,
+	difficulty: string,
+	prompt: string,
+	options: ReadingQuestionOption[],
+	totalScore: number
+}
+
+export type NextReadingQuestion = {
+	completed: boolean,
+	question: ReadingQuestion | null
+}
+
+export type ReadingDimensionScore = {
+	code: string,
+	name: string,
+	score: number,
+	maxScore: number,
+	comment: string
+}
+
+export type ReadingAnswerEvaluation = {
+	answerId: string,
+	taskQuestionId: string,
+	answerStatus: string,
+	score: number | null,
+	totalScore: number,
+	correctOptionKeys: string[] | null,
+	referenceAnswer: string | null,
+	analysis: string | null,
+	evaluation: string | null,
+	suggestion: string | null,
+	dimensionScores: ReadingDimensionScore[],
+	submittedTime: string
+}
+
+export type ReadingTaskSummary = {
+	taskStudentId: string,
+	summaryStatus: string,
+	totalScore: number | null,
+	summary: string | null,
+	strengths: string[],
+	improvements: string[]
+}
+
+export type Question = {
+	id: string,
+	taskId: string,
+	type: string,
+	typeLabel: string,
+	points: number,
+	prompt: string,
+	options: string[],
+	correctAnswer: string,
+	explanation: string,
+	evidence: string
+}
+
+export type AnswerRecord = {
+	questionId: string,
+	requestId: string,
+	answer: string,
+	score: number,
+	maxScore: number,
+	contentScore: number,
+	evidenceScore: number,
+	expressionScore: number,
+	comment: string,
+	suggestion: string,
+	teacherComment: string,
+	evaluationSource: string,
+	submittedAt: string
+}
+
+export type Report = {
+	taskId: string,
+	taskTitle: string,
+	completedAt: string,
+	score: number,
+	totalScore: number,
+	contentScore: number,
+	evidenceScore: number,
+	expressionScore: number,
+	summary: string,
+	strength: string,
+	improvement: string,
+	nextStep: string,
+	source: string
+}
+
+export type FeedbackTicket = {
+	id: string,
+	category: string,
+	description: string,
+	createdAt: string,
+	status: string
+}
+
+export type GrowthSummary = {
+	completedCount: number,
+	averageScore: number,
+	contentScore: number,
+	evidenceScore: number,
+	expressionScore: number
+}

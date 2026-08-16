@@ -1,0 +1,92 @@
+<template>
+	<view class="page page-fill wechat-page">
+		<view class="wechat-mark"><text class="wechat-letter">微</text></view>
+		<text class="title">正在连接微信</text>
+		<text class="muted center-copy">我们只使用微信临时登录凭证识别账户，不会在本机保存微信身份信息。</text>
+		<view class="card status-card">
+			<view class="status-dot" :class="failed ? 'status-dot-error' : ''"></view>
+			<view class="flex-1">
+				<text class="card-title">{{ failed ? '暂时无法完成登录' : '正在确认账户' }}</text>
+				<text class="muted">{{ failed ? errorMessage : '请稍候，不需要重复操作。' }}</text>
+			</view>
+		</view>
+		<button v-if="failed" class="primary-button" @click="begin">重新尝试</button>
+		<button class="secondary-button" @click="goPhoneLogin">改用手机号登录</button>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import { ApiRequestController } from '@/api/http-client.uts'
+	import { loginWithWechatCode, saveWechatLogin } from '@/services/reading-service.uts'
+	import { apiErrorMessage } from '@/types/errors.uts'
+	import { goStudentEntry } from '@/utils/navigation.uts'
+	const failed = ref(false)
+	const running = ref(false)
+	const errorMessage = ref('请检查网络后重新尝试，或改用手机号登录。')
+	const loginController = new ApiRequestController()
+	let loginGeneration = 0
+
+	function begin() {
+		if (running.value) return
+		loginGeneration += 1
+		const generation = loginGeneration
+		loginController.abortAll()
+		running.value = true
+		failed.value = false
+		uni.login({
+			provider: 'weixin',
+			success: async (loginResult) => {
+				try {
+					if (generation != loginGeneration) return
+					const loginCode = loginResult.code ?? ''
+					if (loginCode.length == 0) throw new Error('微信未返回临时登录凭证')
+					const result = await loginWithWechatCode(loginCode, loginController)
+					if (generation != loginGeneration) return
+					if (result.status == 'AUTHENTICATED') {
+						const students = saveWechatLogin(result)
+						goStudentEntry(students.length)
+						return
+					}
+					const bindTicket = result.wechatBindTicket
+					if (result.status == 'PHONE_BIND_REQUIRED' && bindTicket != null) {
+						uni.redirectTo({ url: '/pages/auth/wechat/bind-phone?ticket=' + encodeURIComponent(bindTicket) })
+						return
+					}
+					throw new Error('微信登录返回了未知状态')
+				} catch (error) {
+					if (generation != loginGeneration) return
+					errorMessage.value = apiErrorMessage(error as Error)
+					failed.value = true
+				} finally {
+					if (generation == loginGeneration) running.value = false
+				}
+			},
+			fail: () => {
+				if (generation != loginGeneration) return
+				errorMessage.value = '未能获取微信临时登录凭证，请重新尝试或改用手机号登录。'
+				failed.value = true
+				running.value = false
+			}
+		})
+	}
+
+	function goPhoneLogin() {
+		loginGeneration += 1
+		loginController.abortAll()
+		running.value = false
+		uni.reLaunch({ url: '/pages/auth/login' })
+	}
+	onMounted(() => begin())
+	onHide(() => { loginGeneration += 1; loginController.abortAll(); running.value = false })
+	onUnmounted(() => { loginGeneration += 1; loginController.abortAll(); running.value = false })
+</script>
+
+<style>
+	.wechat-page { align-items: center; justify-content: center; padding-left: 24px; padding-right: 24px; }
+	.wechat-mark { width: 76px; height: 76px; margin-bottom: 22px; border-radius: 24px; background-color: #e6f4e9; align-items: center; justify-content: center; }
+	.wechat-letter { color: #1f5b45; font-size: 28px; font-weight: 700; }
+	.center-copy { max-width: 310px; margin-top: 10px; text-align: center; }
+	.status-card { width: 100%; margin-top: 30px; flex-direction: row; align-items: center; box-sizing: border-box; }
+	.status-dot { width: 12px; height: 12px; margin-right: 13px; border-radius: 6px; background-color: #4e9a68; }
+	.status-dot-error { background-color: #c24a42; }
+</style>

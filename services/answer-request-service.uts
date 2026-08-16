@@ -1,0 +1,82 @@
+import { getCurrentUserId } from '@/services/session-service.uts'
+import type { ReadingQuestion } from '@/types/models.uts'
+
+export type PendingAnswerRequest = {
+	requestId: string,
+	question: ReadingQuestion,
+	answerType: string,
+	selectedOptionKeys: string[],
+	text: string
+}
+
+function activePendingKey(studentId: string, taskId: string): string {
+	return 'reading_active_answer_request:' + getCurrentUserId() + ':' + studentId + ':' + taskId
+}
+
+function scopeKey(prefix: string, studentId: string, taskId: string, questionId: string): string {
+	return prefix + ':' + getCurrentUserId() + ':' + studentId + ':' + taskId + ':' + questionId
+}
+
+function pendingKey(studentId: string, taskId: string, questionId: string): string {
+	return scopeKey('reading_answer_request', studentId, taskId, questionId)
+}
+
+function draftKey(studentId: string, taskId: string, questionId: string): string {
+	return scopeKey('reading_draft', studentId, taskId, questionId)
+}
+
+export function createUuid(): string {
+	const chars = new Array<string>()
+	for (let i = 0; i < 32; i++) {
+		let value = Math.floor(Math.random() * 16)
+		if (i == 12) value = 4
+		if (i == 16) value = (value & 3) | 8
+		chars.push(value.toString(16))
+	}
+	return chars.slice(0, 8).join('') + '-' + chars.slice(8, 12).join('') + '-' + chars.slice(12, 16).join('') + '-' + chars.slice(16, 20).join('') + '-' + chars.slice(20, 32).join('')
+}
+
+export function savePendingAnswer(studentId: string, taskId: string, questionId: string, value: PendingAnswerRequest) {
+	uni.setStorageSync(pendingKey(studentId, taskId, questionId), JSON.stringify(value))
+	uni.setStorageSync(activePendingKey(studentId, taskId), questionId)
+}
+
+export function getPendingAnswer(studentId: string, taskId: string, questionId: string): PendingAnswerRequest | null {
+	const raw = uni.getStorageSync(pendingKey(studentId, taskId, questionId)) as string
+	if (raw == null || raw.length == 0) return null
+	try {
+		return JSON.parse<PendingAnswerRequest>(raw)
+	} catch (error) {
+		return null
+	}
+}
+
+export function getActivePendingAnswer(studentId: string, taskId: string): PendingAnswerRequest | null {
+	const questionId = uni.getStorageSync(activePendingKey(studentId, taskId)) as string
+	if (questionId == null || questionId.length == 0) return null
+	const value = getPendingAnswer(studentId, taskId, questionId)
+	if (value == null || value.question == null || value.question.id != questionId) {
+		uni.removeStorageSync(activePendingKey(studentId, taskId))
+		return null
+	}
+	return value
+}
+
+export function clearPendingAnswer(studentId: string, taskId: string, questionId: string) {
+	uni.removeStorageSync(pendingKey(studentId, taskId, questionId))
+	const activeQuestionId = uni.getStorageSync(activePendingKey(studentId, taskId)) as string
+	if (activeQuestionId == questionId) uni.removeStorageSync(activePendingKey(studentId, taskId))
+}
+
+export function saveAnswerDraft(studentId: string, taskId: string, questionId: string, value: string) {
+	uni.setStorageSync(draftKey(studentId, taskId, questionId), value)
+}
+
+export function getAnswerDraft(studentId: string, taskId: string, questionId: string): string {
+	const value = uni.getStorageSync(draftKey(studentId, taskId, questionId)) as string
+	return value == null ? '' : value
+}
+
+export function clearAnswerDraft(studentId: string, taskId: string, questionId: string) {
+	uni.removeStorageSync(draftKey(studentId, taskId, questionId))
+}

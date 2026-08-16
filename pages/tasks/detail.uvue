@@ -1,0 +1,138 @@
+<template>
+	<view class="app-page-shell detail-page">
+		<StudentContextHeader title="任务详情" :student="student" :show-back="true" :show-actions="false" :menu-reset-token="0" />
+		<view class="detail-body">
+		<scroll-view v-if="task != null" class="detail-scroll" scroll-y>
+			<view class="page page-with-action">
+			<view class="hero detail-hero">
+				<text class="badge hero-badge">{{ statusLabel(task.status) }}</text>
+				<text class="detail-title">{{ task.title }}</text>
+				<text class="white-muted">{{ task.book }} · {{ task.chapter }}</text>
+			</view>
+			<view class="card detail-info-card">
+				<text class="card-title">任务说明</text>
+				<text class="body detail-copy">{{ task.description }}</text>
+				<view class="divider"></view>
+				<view v-if="task.teacher.length > 0" class="info-row"><text class="muted">发布教师</text><text class="body">{{ task.teacher }}</text></view>
+				<view class="info-row"><text class="muted">开始时间</text><text class="body">{{ task.startAt }}</text></view>
+				<view class="info-row"><text class="muted">截止时间</text><text class="body">{{ task.deadline }}</text></view>
+				<view class="info-row"><text class="muted">完成进度</text><text class="body">{{ task.answeredCount }}/{{ task.totalCount }} 题</text></view>
+				<view class="progress-track progress-detail"><view class="progress-value" :style="'width:' + progress + '%'" /></view>
+			</view>
+			<view class="card warning-card">
+				<text class="warning-title">发送答案前请注意</text>
+				<text class="body">每道题只能回答一次。未发送的文字会保存在本机，正式发送后不能修改。</text>
+			</view>
+			<view v-if="mode == 'parent' && (task.status == 'TODO' || task.status == 'IN_PROGRESS')" class="card parent-tip">
+				<text class="card-title">当前为家长模式</text>
+				<text class="muted">为避免代替学生作答，请先切换回学生模式。</text>
+			</view>
+			</view>
+		</scroll-view>
+		<AppStateView v-else symbol="!" title="任务不可用" description="任务可能已撤回，或当前学生无权查看。" action="返回任务列表" @action="goBack" />
+		</view>
+		<view v-if="task != null" class="fixed-action">
+			<button class="primary-button" :disabled="buttonDisabled" @click="primaryAction">{{ buttonText }}</button>
+			<view :style="'height:' + safeBottom + 'px'"></view>
+		</view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	import AppStateView from '@/components/app-state-view/app-state-view.uvue'
+	import StudentContextHeader from '@/components/student-context-header/student-context-header.uvue'
+	import { ApiRequestController } from '@/api/http-client.uts'
+	import type { Student, TaskItem } from '@/types/models.uts'
+	import { getDisplayMode } from '@/api/mock-backend.uts'
+	import { getTaskDetail, taskStatusLabel } from '@/services/reading-service.uts'
+	import { getCurrentStudent, getCurrentStudentId } from '@/services/student-state.uts'
+	import { apiErrorMessage, apiRecoveryAction } from '@/types/errors.uts'
+	import { getSafeBottomInset } from '@/utils/device.uts'
+	const taskId = ref('')
+	const student = ref<Student | null>(null)
+	const task = ref<TaskItem | null>(null)
+	const mode = ref('student')
+	const loadController = new ApiRequestController()
+	let loadGeneration = 0
+	let loadedStudentId = ''
+	const safeBottom = getSafeBottomInset()
+	const progress = computed(() => task.value == null || task.value.totalCount <= 0 ? 0 : Math.round(task.value.answeredCount / task.value.totalCount * 100))
+	const buttonText = computed(() => {
+		if (task.value == null) return ''
+		if (task.value.status == 'UPCOMING') return '任务尚未开始'
+		if (task.value.status == 'TODO') return '开始答题'
+		if (task.value.status == 'IN_PROGRESS') return '继续答题'
+		if (task.value.status == 'GENERATING') return '查看整体评价进度'
+		if (task.value.status == 'COMPLETED') return task.value.summaryStatus == 'COMPLETED' ? '查看整体评价' : '查看整体评价状态'
+		if (task.value.status == 'OVERDUE') return '查看已完成内容'
+		return '暂不可用'
+	})
+	const buttonDisabled = computed(() => {
+		if (task.value == null || task.value.status == 'UPCOMING' || task.value.status == 'WITHDRAWN') return true
+		if (task.value.status == 'TODO' || task.value.status == 'IN_PROGRESS') return task.value.canContinue != true
+		return false
+	})
+
+	async function load() {
+		loadGeneration += 1
+		const generation = loadGeneration
+		loadController.abortAll()
+		student.value = getCurrentStudent()
+		const studentId = getCurrentStudentId()
+		const requestedTaskId = taskId.value
+		if (studentId.length == 0) { task.value = null; return }
+		if (loadedStudentId != studentId) task.value = null
+		try {
+			const result = await getTaskDetail(studentId, requestedTaskId, loadController)
+			if (generation != loadGeneration || getCurrentStudentId() != studentId || taskId.value != requestedTaskId) return
+			task.value = result
+			loadedStudentId = studentId
+			mode.value = getDisplayMode()
+		} catch (error) {
+			if (generation != loadGeneration) return
+			task.value = null
+			if (apiRecoveryAction(error as Error) == 'SELECT_STUDENT') {
+				uni.navigateTo({ url: '/pages/student/select' })
+				return
+			}
+			uni.showToast({ title: apiErrorMessage(error as Error), icon: 'none' })
+		}
+	}
+	function statusLabel(status: string): string { return taskStatusLabel(status) }
+	function primaryAction() {
+		if (task.value == null) return
+		if (task.value.status == 'TODO' || task.value.status == 'IN_PROGRESS') {
+			if (mode.value == 'parent') {
+				uni.showModal({ title: '请切换到学生模式', content: '家长模式用于查看进度和报告，答题前请切换回学生模式。', confirmText: '去切换', success: (result) => { if (result.confirm) uni.navigateTo({ url: '/pages/profile/mode' }) } })
+				return
+			}
+			uni.navigateTo({ url: '/pages/tasks/answer-chat?taskId=' + task.value.id })
+			return
+		}
+		if (task.value.status == 'GENERATING') uni.navigateTo({ url: '/pages/tasks/summary-real?taskId=' + task.value.id })
+		else if (task.value.status == 'COMPLETED' && task.value.summaryStatus == 'COMPLETED') uni.navigateTo({ url: '/pages/tasks/report-real?taskId=' + task.value.id })
+		else if (task.value.status == 'COMPLETED') uni.navigateTo({ url: '/pages/tasks/summary-real?taskId=' + task.value.id })
+		else if (task.value.status == 'OVERDUE') uni.showModal({ title: '任务已截止', content: '已完成内容将保留，未回答题目不能继续提交。', showCancel: false })
+	}
+	function goBack() { uni.navigateBack() }
+	onLoad((options) => { taskId.value = options['taskId'] ?? '' })
+	onShow(() => { if (taskId.value.length > 0) load() })
+	onHide(() => { loadGeneration += 1; loadController.abortAll() })
+	onUnload(() => { loadGeneration += 1; loadController.abortAll() })
+</script>
+
+<style>
+	.detail-page { height: 100%; }
+	.detail-body { flex: 1; height: 0; }
+	.detail-scroll { height: 100%; }
+	.detail-hero { margin-bottom: 14px; }
+	.detail-info-card { border-color: #d4e3d7; background-color: #fbfdfb; }
+	.hero-badge { align-self: flex-start; background-color: #ffffff; }
+	.detail-title { margin: 14px 0 8px; color: #ffffff; font-size: 23px; font-weight: 700; line-height: 32px; }
+	.detail-copy { margin-top: 10px; }
+	.info-row { margin-top: 12px; flex-direction: row; justify-content: space-between; }
+	.progress-detail { margin-top: 16px; }
+	.warning-card { background-color: #fff7e8; border: 1px solid #f2d69b; }
+	.warning-title { margin-bottom: 8px; color: #8b5c00; font-size: 16px; font-weight: 700; }
+	.parent-tip { background-color: #e9f6ed; }
+</style>

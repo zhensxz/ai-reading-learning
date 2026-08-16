@@ -1,0 +1,56 @@
+<template>
+	<scroll-view class="page page-scroll about-page" scroll-y>
+		<view class="brand-mark">
+			<view class="mark-book"></view>
+			<view class="mark-stem"></view>
+			<view class="mark-leaf mark-left"></view>
+			<view class="mark-leaf mark-right"></view>
+		</view>
+		<text class="about-title">AI伴读</text>
+		<text class="muted">让每一次阅读都有回应</text>
+		<text class="version">版本 {{ version }}</text>
+
+		<view class="card about-card">
+			<text class="card-title">关于产品</text>
+			<text class="body about-copy">AI伴读帮助学生完成教师布置的阅读任务，保存作答并获得及时反馈；家长可以查看进度、报告和成长记录。</text>
+		</view>
+		<view class="card menu-card">
+			<view class="menu-row" @click="checkUpdate"><text class="menu-title flex-1">检查更新</text><text class="chevron">›</text></view>
+			<view class="divider"></view>
+			<view class="menu-row" @click="openAgreement"><text class="menu-title flex-1">用户协议</text><text class="chevron">›</text></view>
+			<view class="divider"></view>
+			<view class="menu-row" @click="openPrivacy"><text class="menu-title flex-1">隐私政策</text><text class="chevron">›</text></view>
+			<view class="divider"></view>
+			<view class="menu-row" @click="openAi"><text class="menu-title flex-1">AI评价说明</text><text class="chevron">›</text></view>
+		</view>
+		<text class="copyright">© 2026 AI伴读 · 面向学生与家长的阅读学习工具</text>
+		<view class="safe-bottom-space"></view>
+	</scroll-view>
+</template>
+
+<script setup lang="uts">
+	import { APP_VERSION } from '@/config/runtime.uts'
+	const version = APP_VERSION
+	function checkUpdate() { uni.showToast({ title: '当前已是最新版本', icon: 'none' }) }
+	function openAgreement() { uni.navigateTo({ url: '/pages/legal/user-agreement' }) }
+	function openPrivacy() { uni.navigateTo({ url: '/pages/legal/privacy-policy' }) }
+	function openAi() { uni.navigateTo({ url: '/pages/help/ai-evaluation' }) }
+</script>
+
+<style>
+	.about-page { align-items: center; padding-top: 30px; }
+	.brand-mark { position: relative; width: 84px; height: 84px; border-radius: 26px; background-color: #e7f3e9; }
+	.mark-book { position: absolute; left: 19px; bottom: 17px; width: 46px; height: 29px; border: 4px solid #1f5b45; border-radius: 6px 6px 18px 18px; }
+	.mark-stem { position: absolute; left: 40px; top: 18px; width: 4px; height: 28px; border-radius: 2px; background-color: #1f5b45; }
+	.mark-leaf { position: absolute; top: 15px; width: 21px; height: 13px; background-color: #9bcb70; }
+	.mark-left { left: 20px; border-radius: 13px 3px 13px 3px; transform: rotate(12deg); }
+	.mark-right { right: 20px; border-radius: 3px 13px 3px 13px; transform: rotate(-12deg); }
+	.about-title { margin-top: 16px; color: #173428; font-size: 29px; font-weight: 700; letter-spacing: 2px; }
+	.version { margin-top: 8px; padding: 5px 10px; border-radius: 14px; background-color: #edf6ef; color: #1f5b45; font-size: 12px; }
+	.about-card, .menu-card { width: 100%; box-sizing: border-box; }
+	.about-copy { margin-top: 9px; }
+	.menu-row { min-height: 48px; flex-direction: row; align-items: center; }
+	.menu-title { color: #173428; font-size: 15px; font-weight: 700; }
+	.chevron { color: #91a198; font-size: 24px; }
+	.copyright { margin-top: 24px; color: #829087; font-size: 12px; text-align: center; }
+</style>

@@ -1,0 +1,257 @@
+const TAB_PATHS = [
+	'/pages/home/index',
+	'/pages/tasks/index',
+	'/pages/growth/index',
+	'/pages/profile/index'
+]
+
+let sharedLockedUntil = 0
+let pendingEnterIndex = -1
+let pendingEnterDirection = 0
+let currentTabIndex = -1
+let pendingHistoryBackSourceIndex = -1
+let pendingHistoryBackTargetIndex = -1
+let tabVisitHistory = new Array<number>()
+
+export type TabSwipeResult = {
+	direction: number,
+	targetIndex: number,
+	targetPath: string
+}
+
+// 一级页面使用 switchTab，不具备原生页面栈；这里单独维护实际访问顺序。
+function clearPendingHistoryBack() {
+	pendingHistoryBackSourceIndex = -1
+	pendingHistoryBackTargetIndex = -1
+}
+
+function prepareTabHistoryBack(sourceIndex: number, targetIndex: number) {
+	pendingHistoryBackSourceIndex = sourceIndex
+	pendingHistoryBackTargetIndex = targetIndex
+}
+
+function cancelTabHistoryBack(sourceIndex: number, targetIndex: number) {
+	if (pendingHistoryBackSourceIndex != sourceIndex || pendingHistoryBackTargetIndex != targetIndex) return
+	clearPendingHistoryBack()
+}
+
+export function recordTabVisit(tabIndex: number) {
+	if (tabIndex < 0 || tabIndex >= TAB_PATHS.length) return
+	if (currentTabIndex == tabIndex) return
+
+	if (pendingHistoryBackSourceIndex == currentTabIndex && pendingHistoryBackTargetIndex == tabIndex) {
+		while (tabVisitHistory.length > 0) {
+			const lastIndex = tabVisitHistory[tabVisitHistory.length - 1]
+			tabVisitHistory.pop()
+			if (lastIndex == tabIndex) break
+		}
+		currentTabIndex = tabIndex
+		clearPendingHistoryBack()
+		return
+	}
+
+	clearPendingHistoryBack()
+	if (currentTabIndex >= 0) {
+		if (tabVisitHistory.length == 0 || tabVisitHistory[tabVisitHistory.length - 1] != currentTabIndex) {
+			tabVisitHistory.push(currentTabIndex)
+		}
+		if (tabVisitHistory.length > 20) tabVisitHistory.shift()
+	}
+	currentTabIndex = tabIndex
+}
+
+export function getPreviousTabVisit(tabIndex: number): TabSwipeResult | null {
+	if (tabIndex < 0 || tabIndex >= TAB_PATHS.length) return null
+	if (currentTabIndex != tabIndex) return null
+	for (let index = tabVisitHistory.length - 1; index >= 0; index--) {
+		const targetIndex = tabVisitHistory[index]
+		if (targetIndex == tabIndex || targetIndex < 0 || targetIndex >= TAB_PATHS.length) continue
+		return {
+			direction: targetIndex > tabIndex ? 1 : -1,
+			targetIndex: targetIndex,
+			targetPath: TAB_PATHS[targetIndex]
+		}
+	}
+	return null
+}
+
+export function resetTabVisitHistory() {
+	currentTabIndex = -1
+	tabVisitHistory = new Array<number>()
+	clearPendingHistoryBack()
+}
+
+export function prepareTabSwipeEnter(result: TabSwipeResult) {
+	pendingEnterIndex = result.targetIndex
+	pendingEnterDirection = result.direction
+}
+
+function cancelTabSwipeEnter(tabIndex: number) {
+	if (pendingEnterIndex != tabIndex) return
+	pendingEnterIndex = -1
+	pendingEnterDirection = 0
+}
+
+export function consumeTabSwipeEnter(tabIndex: number): number {
+	if (pendingEnterIndex != tabIndex) return 0
+	const direction = pendingEnterDirection
+	pendingEnterIndex = -1
+	pendingEnterDirection = 0
+	return direction
+}
+
+type TabTransitionUpdater = (style: string, active: boolean) => void
+
+export class TabPageTransitionController {
+	private tabIndex: number
+	private updater: TabTransitionUpdater
+	private timer: number = 0
+	private baseStyle: string = 'transform: translateX(0px); opacity: 1;'
+
+	constructor(tabIndex: number, updater: TabTransitionUpdater) {
+		this.tabIndex = tabIndex
+		this.updater = updater
+	}
+
+	private offsetStyle(offset: number, opacity: number): string {
+		return 'transform: translateX(' + offset + 'px); opacity: ' + opacity + ';'
+	}
+
+	private startTransition(result: TabSwipeResult, historyBack: boolean): boolean {
+		if (this.timer != 0) return false
+		const distance = Math.min(72, uni.getWindowInfo().windowWidth * 0.2)
+		const exitOffset = result.direction > 0 ? -distance : distance
+		this.updater(this.offsetStyle(exitOffset, 0.35), true)
+		this.timer = setTimeout(() => {
+			this.timer = 0
+			prepareTabSwipeEnter(result)
+			if (historyBack) prepareTabHistoryBack(this.tabIndex, result.targetIndex)
+			uni.switchTab({
+				url: result.targetPath,
+				fail: () => {
+					cancelTabSwipeEnter(result.targetIndex)
+					if (historyBack) cancelTabHistoryBack(this.tabIndex, result.targetIndex)
+					this.updater(this.baseStyle, true)
+				}
+			})
+		}, 150)
+		return true
+	}
+
+	begin(result: TabSwipeResult | null, event: TouchEvent): boolean {
+		if (result == null) return false
+		event.preventDefault()
+		return this.startTransition(result, false)
+	}
+
+	beginBack(result: TabSwipeResult | null): boolean {
+		if (result == null) return false
+		return this.startTransition(result, true)
+	}
+
+	playEnter() {
+		const direction = consumeTabSwipeEnter(this.tabIndex)
+		if (direction == 0) {
+			this.updater(this.baseStyle, false)
+			return
+		}
+		const distance = Math.min(72, uni.getWindowInfo().windowWidth * 0.2)
+		const enterOffset = direction > 0 ? distance : -distance
+		this.updater(this.offsetStyle(enterOffset, 0.35), false)
+		this.timer = setTimeout(() => {
+			this.timer = 0
+			this.updater(this.baseStyle, true)
+		}, 24)
+	}
+
+	reset() {
+		if (this.timer != 0) clearTimeout(this.timer)
+		this.timer = 0
+		this.updater(this.baseStyle, false)
+	}
+}
+
+export class TabSwipeController {
+	private tabIndex: number
+	private startX: number = 0
+	private startY: number = 0
+	private startTime: number = 0
+	private lastX: number = 0
+	private lastY: number = 0
+	private tracking: boolean = false
+
+	constructor(tabIndex: number) {
+		this.tabIndex = tabIndex
+	}
+
+	start(event: TouchEvent) {
+		this.tracking = false
+		if (event.touches.length != 1 || Date.now() < sharedLockedUntil) return
+		const point = event.touches[0]
+		const width = uni.getWindowInfo().windowWidth
+		if (point.clientX < 24 || point.clientX > width - 24) return
+		this.startX = point.clientX
+		this.startY = point.clientY
+		this.lastX = point.clientX
+		this.lastY = point.clientY
+		this.startTime = Date.now()
+		this.tracking = true
+	}
+
+	private trySwitch(clientX: number, clientY: number, currentTime: number): TabSwipeResult | null {
+		if (!this.tracking) return null
+		const elapsed = currentTime - this.startTime
+		if (elapsed > 1600) return null
+		const deltaX = clientX - this.startX
+		const deltaY = clientY - this.startY
+		const horizontal = Math.abs(deltaX)
+		const vertical = Math.abs(deltaY)
+		const threshold = Math.max(72, uni.getWindowInfo().windowWidth * 0.18)
+		if (horizontal < threshold || horizontal < vertical * 1.6) return null
+		const targetIndex = deltaX < 0 ? this.tabIndex + 1 : this.tabIndex - 1
+		if (targetIndex < 0 || targetIndex >= TAB_PATHS.length) return null
+		this.tracking = false
+		sharedLockedUntil = Date.now() + 600
+		return {
+			direction: deltaX < 0 ? 1 : -1,
+			targetIndex: targetIndex,
+			targetPath: TAB_PATHS[targetIndex]
+		}
+	}
+
+	move(event: TouchEvent): TabSwipeResult | null {
+		if (!this.tracking || event.touches.length == 0) return null
+		const point = event.touches[0]
+		this.lastX = point.clientX
+		this.lastY = point.clientY
+		return this.trySwitch(this.lastX, this.lastY, Date.now())
+	}
+
+	end(event: TouchEvent): TabSwipeResult | null {
+		if (!this.tracking) return null
+		if (event.changedTouches.length > 0) {
+			const point = event.changedTouches[0]
+			this.lastX = point.clientX
+			this.lastY = point.clientY
+		}
+		const result = this.trySwitch(this.lastX, this.lastY, Date.now())
+		this.tracking = false
+		return result
+	}
+
+	cancel(event: TouchEvent): TabSwipeResult | null {
+		if (!this.tracking) return null
+		if (event.changedTouches.length > 0) {
+			const point = event.changedTouches[0]
+			this.lastX = point.clientX
+			this.lastY = point.clientY
+		}
+		const result = this.trySwitch(this.lastX, this.lastY, Date.now())
+		this.tracking = false
+		return result
+	}
+
+	reset() {
+		this.tracking = false
+	}
+}
