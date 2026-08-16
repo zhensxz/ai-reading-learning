@@ -1,0 +1,1 @@
+接下来，为我撰写“/Users/wang/Project/ai-reading/ai-reading-learning/项目交接说明.md”，当前的ai-reading-learning项目只是一部分，大项目整体是一个后端，3个前端。首先是后端项目名为“ai-reading-companion"，然后是已有的两个前端项目，分别是“ai-reading-learning”和“ai-reading-admin”，还有一个则是还没有撰写的ai-reading-platform"。
